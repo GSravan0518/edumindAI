@@ -1,0 +1,63 @@
+services:
+  academic_db:
+    image: postgres:16-alpine
+    container_name: edumind_academic_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: school_academic_db
+      POSTGRES_USER: academic_user
+      POSTGRES_PASSWORD: academic_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - academic_data:/var/lib/postgresql/data
+      - ./databases/academic:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U academic_user -d school_academic_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  finance_db:
+    image: mysql:8.0
+    container_name: edumind_finance_db
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: school_finance_db
+      MYSQL_USER: finance_user
+      MYSQL_PASSWORD: finance_password
+      MYSQL_ROOT_PASSWORD: root_password
+    ports:
+      - "3306:3306"
+    volumes:
+      - finance_data:/var/lib/mysql
+      - ./databases/finance:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "finance_user", "-pfinance_password"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  attendance_db:
+    image: postgres:16-alpine
+    container_name: edumind_attendance_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: school_attendance_db
+      POSTGRES_USER: attendance_user
+      POSTGRES_PASSWORD: attendance_password
+    ports:
+      - "5433:5432"
+    volumes:
+      - attendance_data:/var/lib/postgresql/data
+      - ./databases/attendance:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U attendance_user -d school_attendance_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  academic_data:
+  finance_data:
+  attendance_data:

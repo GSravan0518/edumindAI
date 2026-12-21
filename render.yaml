@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: edumind-ai-backend
+    runtime: node
+    rootDir: backend
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 5000
+      - key: JWT_SECRET
+        generateValue: true
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: ACADEMIC_DB_URL
+        sync: false
+      - key: FINANCE_DB_URL
+        sync: false
+      - key: ATTENDANCE_DB_URL
+        sync: false

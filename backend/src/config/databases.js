@@ -1,0 +1,91 @@
+import pg from 'pg';
+import mysql from 'mysql2/promise';
+import { env } from './env.js';
+
+const { Pool } = pg;
+
+export const academicPool = env.ACADEMIC_DB_URL
+  ? new Pool({ connectionString: env.ACADEMIC_DB_URL, ssl: env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false })
+  : new Pool({
+      host: env.ACADEMIC_DB_HOST,
+      port: env.ACADEMIC_DB_PORT,
+      database: env.ACADEMIC_DB_NAME,
+      user: env.ACADEMIC_DB_USER,
+      password: env.ACADEMIC_DB_PASSWORD,
+      max: 10,
+      idleTimeoutMillis: 30000,
+    });
+
+export const attendancePool = env.ATTENDANCE_DB_URL
+  ? new Pool({ connectionString: env.ATTENDANCE_DB_URL, ssl: env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false })
+  : new Pool({
+      host: env.ATTENDANCE_DB_HOST,
+      port: env.ATTENDANCE_DB_PORT,
+      database: env.ATTENDANCE_DB_NAME,
+      user: env.ATTENDANCE_DB_USER,
+      password: env.ATTENDANCE_DB_PASSWORD,
+      max: 10,
+      idleTimeoutMillis: 30000,
+    });
+
+export const financePool = env.FINANCE_DB_URL
+  ? mysql.createPool(env.FINANCE_DB_URL)
+  : mysql.createPool({
+      host: env.FINANCE_DB_HOST,
+      port: env.FINANCE_DB_PORT,
+      database: env.FINANCE_DB_NAME,
+      user: env.FINANCE_DB_USER,
+      password: env.FINANCE_DB_PASSWORD,
+      waitForConnections: true,
+      connectionLimit: 10,
+      decimalNumbers: true,
+      allowPublicKeyRetrieval: true,
+    });
+
+/**
+ * Execute a query against one of the three independent databases.
+ * @param {'academic' | 'finance' | 'attendance'} dbKey
+ * @param {string} sql
+ * @param {Array} params
+ */
+export async function executeQuery(dbKey, sql, params = []) {
+  if (dbKey === 'academic') {
+    const result = await academicPool.query(sql, params);
+    return result.rows;
+  }
+  if (dbKey === 'attendance') {
+    const result = await attendancePool.query(sql, params);
+    return result.rows;
+  }
+  if (dbKey === 'finance') {
+    const [rows] = await financePool.execute(sql, params);
+    return rows;
+  }
+  throw new Error(`Unknown database key: ${dbKey}`);
+}
+
+export async function checkDatabaseHealth() {
+  const checks = await Promise.allSettled([
+    academicPool.query('SELECT 1 AS ok'),
+    financePool.execute('SELECT 1 AS ok'),
+    attendancePool.query('SELECT 1 AS ok'),
+  ]);
+
+  return {
+    school_academic_db: {
+      engine: 'PostgreSQL',
+      status: checks[0].status === 'fulfilled' ? 'connected' : 'disconnected',
+      error: checks[0].status === 'rejected' ? checks[0].reason.message : null,
+    },
+    school_finance_db: {
+      engine: 'MySQL',
+      status: checks[1].status === 'fulfilled' ? 'connected' : 'disconnected',
+      error: checks[1].status === 'rejected' ? checks[1].reason.message : null,
+    },
+    school_attendance_db: {
+      engine: 'PostgreSQL',
+      status: checks[2].status === 'fulfilled' ? 'connected' : 'disconnected',
+      error: checks[2].status === 'rejected' ? checks[2].reason.message : null,
+    },
+  };
+}
