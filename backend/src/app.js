@@ -15,6 +15,7 @@ import eventsRoutes from './routes/events.js';
 import alertsRoutes from './routes/alerts.js';
 
 const app = express();
+app.set('trust proxy', 1);
 
 app.use(helmet());
 app.use(
