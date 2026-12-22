@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { executeQuery, financePool } from '../config/databases.js';
+import { executeQuery, financePool, isDemoMode } from '../config/databases.js';
+import { recordDemoPayment } from '../config/demoData.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
 import { publishEvent } from '../services/realtimeService.js';
@@ -66,6 +67,24 @@ const paymentSchema = z.object({
 });
 
 router.post('/payments', requireRole('admin', 'accountant'), validateBody(paymentSchema), async (req, res, next) => {
+  if (isDemoMode('finance')) {
+    const { fee_id, amount_paid, payment_method, payment_date, transaction_reference } = req.validatedBody;
+    const result = recordDemoPayment({ fee_id, amount_paid, payment_method, payment_date, transaction_reference });
+    if (result.notFound) {
+      return res.status(404).json({ error: 'Fee record not found.' });
+    }
+    publishEvent({
+      type: 'payment:recorded',
+      title: 'Fee Payment Received',
+      message: `$${Number(amount_paid).toLocaleString()} received via ${payment_method} (Fee #${fee_id}, Status: ${result.payment_status}).`,
+      severity: 'success',
+      category: 'finance',
+      actor: req.user,
+      data: { fee_id, student_id: result.fee.student_id, amount_paid, payment_method, payment_status: result.payment_status },
+    });
+    return res.status(201).json({ message: 'Payment recorded successfully', payment_status: result.payment_status });
+  }
+
   const conn = await financePool.getConnection();
   try {
     const { fee_id, amount_paid, payment_method, payment_date, transaction_reference } = req.validatedBody;

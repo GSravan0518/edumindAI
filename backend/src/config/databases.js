@@ -1,8 +1,18 @@
 import pg from 'pg';
 import mysql from 'mysql2/promise';
 import { env } from './env.js';
+import { executeDemoQuery } from './demoData.js';
 
 const { Pool } = pg;
+
+export function isDemoMode(dbKey) {
+  if (process.env.USE_DEMO_DATA === 'true') return true;
+  if (env.NODE_ENV !== 'production') return false;
+  if (dbKey === 'academic') return !env.ACADEMIC_DB_URL;
+  if (dbKey === 'finance') return !env.FINANCE_DB_URL;
+  if (dbKey === 'attendance') return !env.ATTENDANCE_DB_URL;
+  return false;
+}
 
 export const academicPool = env.ACADEMIC_DB_URL
   ? new Pool({ connectionString: env.ACADEMIC_DB_URL, ssl: env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false })
@@ -49,6 +59,9 @@ export const financePool = env.FINANCE_DB_URL
  * @param {Array} params
  */
 export async function executeQuery(dbKey, sql, params = []) {
+  if (isDemoMode(dbKey)) {
+    return executeDemoQuery(dbKey, sql, params);
+  }
   if (dbKey === 'academic') {
     const result = await academicPool.query(sql, params);
     return result.rows;
@@ -66,25 +79,28 @@ export async function executeQuery(dbKey, sql, params = []) {
 
 export async function checkDatabaseHealth() {
   const checks = await Promise.allSettled([
-    academicPool.query('SELECT 1 AS ok'),
-    financePool.execute('SELECT 1 AS ok'),
-    attendancePool.query('SELECT 1 AS ok'),
+    isDemoMode('academic') ? Promise.resolve('demo') : academicPool.query('SELECT 1 AS ok'),
+    isDemoMode('finance') ? Promise.resolve('demo') : financePool.execute('SELECT 1 AS ok'),
+    isDemoMode('attendance') ? Promise.resolve('demo') : attendancePool.query('SELECT 1 AS ok'),
   ]);
 
   return {
     school_academic_db: {
       engine: 'PostgreSQL',
       status: checks[0].status === 'fulfilled' ? 'connected' : 'disconnected',
+      mode: isDemoMode('academic') ? 'demo' : 'live',
       error: checks[0].status === 'rejected' ? checks[0].reason.message : null,
     },
     school_finance_db: {
       engine: 'MySQL',
       status: checks[1].status === 'fulfilled' ? 'connected' : 'disconnected',
+      mode: isDemoMode('finance') ? 'demo' : 'live',
       error: checks[1].status === 'rejected' ? checks[1].reason.message : null,
     },
     school_attendance_db: {
       engine: 'PostgreSQL',
       status: checks[2].status === 'fulfilled' ? 'connected' : 'disconnected',
+      mode: isDemoMode('attendance') ? 'demo' : 'live',
       error: checks[2].status === 'rejected' ? checks[2].reason.message : null,
     },
   };
