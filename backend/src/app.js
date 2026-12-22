@@ -33,6 +33,14 @@ const apiLimiter = rateLimit({
 });
 app.use('/api', apiLimiter);
 
+app.get('/', (_req, res) => {
+  res.json({
+    service: 'EduMind AI Backend',
+    status: 'running',
+    health: '/api/health',
+  });
+});
+
 app.use('/api/health', healthRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/chat', chatRoutes);
