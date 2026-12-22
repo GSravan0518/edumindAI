@@ -41,7 +41,7 @@ CRITICAL RULES:
 function buildFallbackPlan(question) {
   const q = question.toLowerCase();
 
-  // Cross-DB: attendance < 75%, pending/overdue/partial fees, math < 40 (or general at-risk)
+  // 1. Cross-DB: attendance < threshold, pending/overdue fees, and low marks in Math
   if (
     (q.includes('attendance') && (q.includes('fee') || q.includes('pending'))) ||
     (q.includes('attendance') && (q.includes('math') || q.includes('mark') || q.includes('score')))
@@ -77,7 +77,37 @@ function buildFallbackPlan(question) {
     };
   }
 
-  if (q.includes('fee') || q.includes('payment') || q.includes('revenue') || q.includes('discount')) {
+  // 2. Total fee collection vs pending amount by class
+  if ((q.includes('fee') || q.includes('collection') || q.includes('revenue')) && q.includes('class')) {
+    return {
+      databasesUsed: ['academic', 'finance'],
+      joinKey: 'class_id',
+      joinType: 'inner',
+      queries: [
+        {
+          db: 'academic',
+          purpose: 'Fetch class names',
+          sql: 'SELECT class_id, class_name FROM classes ORDER BY class_id ASC',
+        },
+        {
+          db: 'finance',
+          purpose: 'Aggregate collected vs pending fees by class',
+          sql: 'SELECT fs.class_id, SUM(sf.paid_amount) AS collected_amount, SUM(sf.total_fee - sf.paid_amount) AS pending_amount, SUM(sf.total_fee) AS total_billed FROM student_fees sf JOIN fee_structures fs ON sf.fee_structure_id = fs.fee_structure_id GROUP BY fs.class_id ORDER BY fs.class_id ASC',
+        },
+      ],
+      chartSuggestion: {
+        type: 'bar',
+        title: 'Fee Collection vs Pending Amount by Class',
+        xKey: 'class_name',
+        yKeys: ['collected_amount', 'pending_amount'],
+      },
+    };
+  }
+
+  // 3. Pending / overdue / general student fees
+  if (q.includes('fee') || q.includes('payment') || q.includes('revenue') || q.includes('discount') || q.includes('balance')) {
+    const onlyPending = q.includes('pending') || q.includes('overdue') || q.includes('unpaid') || q.includes('due');
+    const whereClause = onlyPending ? `WHERE payment_status IN ('Pending', 'Partial', 'Overdue')` : '';
     return {
       databasesUsed: ['academic', 'finance'],
       joinKey: 'student_id',
@@ -90,20 +120,48 @@ function buildFallbackPlan(question) {
         },
         {
           db: 'finance',
-          purpose: 'Fetch student fee balances and payment status',
-          sql: 'SELECT student_id, total_fee, paid_amount, (total_fee - paid_amount) AS balance_due, payment_status, due_date FROM student_fees ORDER BY balance_due DESC',
+          purpose: onlyPending ? 'Fetch students with pending or overdue fee balances' : 'Fetch student fee balances and payment status',
+          sql: `SELECT student_id, total_fee, paid_amount, (total_fee - paid_amount) AS balance_due, payment_status, due_date FROM student_fees ${whereClause} ORDER BY balance_due DESC`,
         },
       ],
       chartSuggestion: {
         type: 'bar',
-        title: 'Student Fee Breakdown (Total vs Paid)',
+        title: onlyPending ? 'Pending & Overdue Fee Balances' : 'Student Fee Breakdown (Total vs Paid)',
         xKey: 'student_name',
-        yKeys: ['total_fee', 'paid_amount'],
+        yKeys: onlyPending ? ['balance_due', 'paid_amount'] : ['total_fee', 'paid_amount'],
       },
     };
   }
 
-  if (q.includes('attendance') || q.includes('leave')) {
+  // 4. Leave requests
+  if (q.includes('leave')) {
+    return {
+      databasesUsed: ['academic', 'attendance'],
+      joinKey: 'student_id',
+      joinType: 'left',
+      queries: [
+        {
+          db: 'attendance',
+          purpose: 'Fetch recent leave requests',
+          sql: 'SELECT leave_id, student_id, teacher_id, applicant_type, start_date, end_date, reason, status FROM leave_requests ORDER BY created_at DESC',
+        },
+        {
+          db: 'academic',
+          purpose: 'Fetch student names',
+          sql: 'SELECT student_id, student_name FROM students',
+        },
+      ],
+      chartSuggestion: { type: 'none' },
+    };
+  }
+
+  // 5. Attendance below threshold or general attendance
+  if (q.includes('attendance')) {
+    const thresholdMatch = q.match(/(?:below|under|less than|<)\s*(\d+)/);
+    const threshold = thresholdMatch ? Number(thresholdMatch[1]) : null;
+    const havingClause = threshold !== null
+      ? `HAVING (SUM(CASE WHEN status = 'Present' THEN 1 ELSE 0 END)::numeric / NULLIF(COUNT(*), 0)) * 100 < ${threshold}`
+      : '';
     return {
       databasesUsed: ['academic', 'attendance'],
       joinKey: 'student_id',
@@ -116,20 +174,39 @@ function buildFallbackPlan(question) {
         },
         {
           db: 'attendance',
-          purpose: 'Calculate attendance percentage per student',
-          sql: `SELECT student_id, COUNT(*) AS total_sessions, SUM(CASE WHEN status = 'Present' THEN 1 ELSE 0 END) AS present_sessions, ROUND((SUM(CASE WHEN status = 'Present' THEN 1 ELSE 0 END)::numeric / NULLIF(COUNT(*), 0)) * 100, 2) AS attendance_percentage FROM student_attendance GROUP BY student_id ORDER BY attendance_percentage ASC`,
+          purpose: threshold !== null ? `Find students with attendance below ${threshold}%` : 'Calculate attendance percentage per student',
+          sql: `SELECT student_id, COUNT(*) AS total_sessions, SUM(CASE WHEN status = 'Present' THEN 1 ELSE 0 END) AS present_sessions, ROUND((SUM(CASE WHEN status = 'Present' THEN 1 ELSE 0 END)::numeric / NULLIF(COUNT(*), 0)) * 100, 2) AS attendance_percentage FROM student_attendance GROUP BY student_id ${havingClause} ORDER BY attendance_percentage ASC`,
         },
       ],
       chartSuggestion: {
         type: 'bar',
-        title: 'Student Attendance Percentage',
+        title: threshold !== null ? `Students with Attendance Below ${threshold}%` : 'Student Attendance Percentage',
         xKey: 'student_name',
         yKeys: ['attendance_percentage'],
       },
     };
   }
 
-  // Default: academic marks overview
+  // 6. Teachers & assigned subjects
+  if (q.includes('teacher') || q.includes('faculty')) {
+    return {
+      databasesUsed: ['academic'],
+      joinKey: null,
+      joinType: 'inner',
+      queries: [
+        {
+          db: 'academic',
+          purpose: 'Fetch teachers and their assigned subjects and classes',
+          sql: 'SELECT t.teacher_id, t.teacher_name, t.qualification, sub.subject_name, c.class_name FROM teachers t LEFT JOIN teacher_subjects ts ON t.teacher_id = ts.teacher_id LEFT JOIN subjects sub ON ts.subject_id = sub.subject_id LEFT JOIN classes c ON ts.class_id = c.class_id ORDER BY t.teacher_id ASC',
+        },
+      ],
+      chartSuggestion: { type: 'none' },
+    };
+  }
+
+  // 7. Top N / average marks overview (default)
+  const topMatch = q.match(/top\s+(\d+)/);
+  const limit = topMatch ? Math.min(Number(topMatch[1]), 100) : 100;
   return {
     databasesUsed: ['academic'],
     joinKey: null,
@@ -137,13 +214,13 @@ function buildFallbackPlan(question) {
     queries: [
       {
         db: 'academic',
-        purpose: 'Fetch student average marks across subjects',
-        sql: `SELECT s.student_id, s.student_name, c.class_name, ROUND(AVG(m.marks_obtained)::numeric, 2) AS average_marks FROM students s JOIN classes c ON s.class_id = c.class_id JOIN marks m ON s.student_id = m.student_id GROUP BY s.student_id, s.student_name, c.class_name ORDER BY average_marks DESC`,
+        purpose: topMatch ? `Fetch top ${limit} students by average marks` : 'Fetch student average marks across subjects',
+        sql: `SELECT s.student_id, s.student_name, c.class_name, ROUND(AVG(m.marks_obtained)::numeric, 2) AS average_marks FROM students s JOIN classes c ON s.class_id = c.class_id JOIN marks m ON s.student_id = m.student_id GROUP BY s.student_id, s.student_name, c.class_name ORDER BY average_marks DESC LIMIT ${limit}`,
       },
     ],
     chartSuggestion: {
       type: 'bar',
-      title: 'Student Average Marks',
+      title: topMatch ? `Top ${limit} Students by Average Marks` : 'Student Average Marks',
       xKey: 'student_name',
       yKeys: ['average_marks'],
     },

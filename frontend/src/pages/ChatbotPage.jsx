@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Send, Sparkles, Database, Code2, ChevronDown, ChevronUp, Download, Loader2 } from 'lucide-react';
 import api from '../services/api';
 import DataTable from '../components/DataTable';
@@ -12,10 +12,20 @@ export default function ChatbotPage() {
   const [loading, setLoading] = useState(false);
   const [liveStage, setLiveStage] = useState('');
   const [expandedSql, setExpandedSql] = useState({});
+  const bottomRef = useRef(null);
 
   useEffect(() => {
     api.get('/chat/suggestions').then((res) => setSuggestions(res.data.suggestions || [])).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (messages.length > 0 || loading) {
+      const timer = setTimeout(() => {
+        bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      }, 60);
+      return () => clearTimeout(timer);
+    }
+  }, [messages, loading, liveStage]);
 
   const askQuestion = async (text) => {
     const q = (text ?? question).trim();
@@ -90,7 +100,7 @@ export default function ChatbotPage() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
+    <div className="max-w-6xl mx-auto flex flex-col min-h-[calc(100vh-4rem)] space-y-6">
       <div>
         <h2 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
           <Sparkles className="w-6 h-6 text-brand-600" />
@@ -101,21 +111,7 @@ export default function ChatbotPage() {
         </p>
       </div>
 
-      {suggestions.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {suggestions.map((s) => (
-            <button
-              key={s}
-              onClick={() => askQuestion(s)}
-              className="text-xs px-3 py-1.5 rounded-full bg-white border border-slate-200 hover:border-brand-400 hover:bg-brand-50 text-slate-700 transition text-left"
-            >
-              {s}
-            </button>
-          ))}
-        </div>
-      )}
-
-      <div className="space-y-4">
+      <div className="flex-1 space-y-4">
         {messages.map((msg, idx) =>
           msg.role === 'user' ? (
             <div key={idx} className="flex justify-end">
@@ -199,6 +195,22 @@ export default function ChatbotPage() {
             <span>{liveStage || 'Analyzing your question and gathering school records...'}</span>
           </div>
         )}
+        {suggestions.length > 0 && (
+          <div className="flex flex-wrap gap-2 pt-2">
+            {suggestions.map((s) => (
+              <button
+                key={s}
+                type="button"
+                disabled={loading}
+                onClick={() => askQuestion(s)}
+                className="text-xs px-3 py-1.5 rounded-full bg-white border border-slate-200 hover:border-brand-400 hover:bg-brand-50 text-slate-700 transition text-left disabled:opacity-50"
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        )}
+        <div ref={bottomRef} className="h-4 scroll-mb-24" />
       </div>
 
       <form
