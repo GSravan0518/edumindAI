@@ -3,7 +3,7 @@ import { env } from '../config/env.js';
 import { isDemoMode } from '../config/databases.js';
 import { getSchemaPromptText } from './schemaRegistry.js';
 import { executeQueryPlan } from './queryOrchestrator.js';
-import { answerWithLocalEngine } from './localChatEngine.js';
+import { answerWithLocalEngine, hasMatchingRecordInDatabase } from './localChatEngine.js';
 
 const hasRealOpenAiKey =
   Boolean(env.OPENAI_API_KEY) && !env.OPENAI_API_KEY.includes('your-openai-api-key');
@@ -30,6 +30,7 @@ function isGreeting(question) {
 function isDatabaseRelatedQuestion(question, history = []) {
   const q = question.toLowerCase();
   if (DB_KEYWORDS.some((kw) => q.includes(kw))) return true;
+  if (isDemoMode('academic') && hasMatchingRecordInDatabase(q)) return true;
 
   // Allow short conversational follow-ups if the previous turn was a database query
   const isFollowUp = /\b(them|those|these|their|they|he|she|his|her|more|details|list|show|filter|sort|who)\b/i.test(q);

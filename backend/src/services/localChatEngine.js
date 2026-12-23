@@ -146,6 +146,28 @@ function detectSubject(text, subjects) {
   return sorted.find((s) => q.includes(s.subject_name.toLowerCase())) || null;
 }
 
+export function hasMatchingRecordInDatabase(question) {
+  const q = question.toLowerCase().trim();
+  if (/adm-\d{4}-\d{3}|txn-\d+/i.test(q)) return true;
+  const snap = getDemoSnapshot();
+  const tokens = q.split(/[^a-z0-9@.+_-]+/i).filter((t) => t.length >= 4 && !['what', 'which', 'when', 'where', 'that', 'this', 'with', 'from', 'have', 'were', 'about', 'there', 'many', 'show', 'list', 'find', 'tell', 'give'].includes(t));
+  if (!tokens.length) return false;
+
+  const searchable = [
+    ...snap.students.map((s) => `${s.student_name} ${s.parent_name} ${s.admission_number} ${s.email} ${s.contact_number}`),
+    ...snap.teachers.map((t) => `${t.teacher_name} ${t.qualification} ${t.email}`),
+    ...snap.payments.map((p) => `${p.transaction_reference} ${p.payment_method}`),
+    ...snap.discounts.map((d) => `${d.discount_name} ${d.criteria}`),
+    ...snap.feeCategories.map((c) => c.category_name),
+    ...snap.leaveRequests.map((l) => l.reason),
+    ...snap.studentAttendance.map((a) => a.remarks || ''),
+  ]
+    .join(' ')
+    .toLowerCase();
+
+  return tokens.some((t) => searchable.includes(t));
+}
+
 export function answerWithLocalEngine(question, history = []) {
   const snap = getDemoSnapshot();
   const q = question.toLowerCase().trim();
@@ -159,8 +181,12 @@ export function answerWithLocalEngine(question, history = []) {
   const wantsAverage = /\b(average|avg|mean)\b/i.test(q);
   const subject = detectSubject(q, snap.subjects);
 
-  // 1. Specific student lookup
-  const targetStudent = findEntityInTextOrHistory(q, history, enrichedStudents, 'student_name');
+  // 1. Specific student lookup (by student name, admission number, parent name, email, or phone)
+  const admMatch = q.match(/adm-\d{4}-\d{3}/i);
+  const targetStudent =
+    (admMatch && enrichedStudents.find((s) => s.admission_number.toLowerCase() === admMatch[0].toLowerCase())) ||
+    findEntityInTextOrHistory(q, history, enrichedStudents, 'student_name') ||
+    findEntityInTextOrHistory(q, history, enrichedStudents, 'parent_name');
   if (targetStudent) {
     const dbs = ['academic'];
     const lines = [];
@@ -320,23 +346,45 @@ export function answerWithLocalEngine(question, history = []) {
     const bullets = snap.discounts.map((d) => `- **${d.discount_name}**: ${d.discount_type === 'Percentage' ? `${d.discount_value}%` : `$${d.discount_value}`} off (${d.criteria})`);
     return { databasesUsed: ['finance'], rowCount: snap.discounts.length, data: snap.discounts, chart: { type: 'none' }, answer: `Available fee discounts:\n\n${bullets.join('\n')}` };
   }
-  if (/\bpayments?\b/i.test(q) && !/\b(status|pending|overdue|due|unpaid)\b/i.test(q)) {
+  if (/\bpayments?\b/i.test(q) || /txn-\d+/i.test(q)) {
+    const txnMatch = q.match(/txn-\d+/i);
     const methodFilter = /\bupi\b/i.test(q) ? 'UPI' : /\bcard\b/i.test(q) ? 'Card' : /\bbank/i.test(q) ? 'Bank Transfer' : /\bcash\b/i.test(q) ? 'Cash' : null;
     const feeToStu = new Map(snap.studentFees.map((f) => [f.fee_id, f.student_id]));
     const stuName = new Map(snap.students.map((s) => [s.student_id, s.student_name]));
     const rows = snap.payments
       .map((p) => ({ ...p, student_name: stuName.get(feeToStu.get(p.fee_id)) || `Fee #${p.fee_id}` }))
+      .filter((p) => !txnMatch || p.transaction_reference.toLowerCase() === txnMatch[0].toLowerCase())
       .filter((p) => !methodFilter || p.payment_method === methodFilter);
-    const total = rows.reduce((a, p) => a + p.amount_paid, 0);
-    const bullets = rows.slice(0, 6).map((p) => `- **${p.student_name}** · $${p.amount_paid.toLocaleString()} via **${p.payment_method}** (${p.payment_date}, ${p.transaction_reference})`);
+    if (!/\b(status|pending|overdue|due|unpaid)\b/i.test(q) || txnMatch || methodFilter) {
+      const total = rows.reduce((a, p) => a + p.amount_paid, 0);
+      const bullets = rows.slice(0, 6).map((p) => `- **${p.student_name}** · $${p.amount_paid.toLocaleString()} via **${p.payment_method}** (${p.payment_date}, ${p.transaction_reference})`);
+      return {
+        databasesUsed: ['academic', 'finance'],
+        rowCount: rows.length,
+        data: rows,
+        chart: { type: 'none' },
+        answer: rows.length
+          ? `Found **${rows.length}** payment(s) totaling **$${total.toLocaleString()}**:\n\n${bullets.join('\n')}`
+          : 'No matching payments found.',
+      };
+    }
+  }
+  if (/\b(fee\s+structures?|fee\s+categor|tuition|lab\s*&\s*tech)/i.test(q)) {
+    const catMap = new Map(snap.feeCategories.map((c) => [c.category_id, c.category_name]));
+    const rows = snap.feeStructures
+      .map((fs) => ({
+        ...fs,
+        class_name: classMap.get(fs.class_id) || '',
+        category_name: catMap.get(fs.category_id) || '',
+      }))
+      .filter((fs) => !gradeNum || fs.class_id + 7 === gradeNum);
+    const bullets = rows.map((fs) => `- **${fs.class_name}** · ${fs.category_name}: **$${fs.amount.toLocaleString()}** (${fs.academic_year})`);
     return {
       databasesUsed: ['academic', 'finance'],
       rowCount: rows.length,
       data: rows,
       chart: { type: 'none' },
-      answer: rows.length
-        ? `Found **${rows.length}** payment(s) totaling **$${total.toLocaleString()}**:\n\n${bullets.join('\n')}`
-        : 'No matching payments found.',
+      answer: `Fee structures:\n\n${bullets.join('\n')}`,
     };
   }
   if (/\bsubjects?\b/i.test(q) && !/\b(mark|score|highest|lowest|average|below|above)\b/i.test(q)) {
@@ -356,7 +404,11 @@ export function answerWithLocalEngine(question, history = []) {
   }
 
   // 6. Multi-criteria / Attendance / Fees / Marks / Students filtering
-  let pool = enrichedStudents.filter((s) => !gradeNum || s.grade_number === gradeNum);
+  const sectionMatch = q.match(/\bsection\s+([ab])\b/i);
+  const sectionFilter = sectionMatch ? sectionMatch[1].toUpperCase() : null;
+  let pool = enrichedStudents
+    .filter((s) => !gradeNum || s.grade_number === gradeNum)
+    .filter((s) => !sectionFilter || s.section_name === sectionFilter);
   const admDate = extractIsoDate(q);
   if (admDate && /\b(join|joined|admit|admitted|admission|enroll|enrolled)\b/i.test(q)) {
     pool = pool.filter((s) => s.admission_date === admDate);
