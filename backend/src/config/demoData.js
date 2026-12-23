@@ -181,6 +181,15 @@ const discounts = [
   { discount_id: 4, discount_name: 'Staff Ward Benefit', discount_type: 'Percentage', discount_value: 50, criteria: 'Children of full-time school faculty' },
 ];
 
+function offsetIsoDate(days) {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+const yesterdayDate = offsetIsoDate(-1);
+const todayDate = offsetIsoDate(0);
+
 const attendanceSessions = [
   { session_id: 1, class_id: 1, attendance_date: '2026-08-01', session_type: 'Full Day' },
   { session_id: 2, class_id: 2, attendance_date: '2026-08-01', session_type: 'Full Day' },
@@ -190,6 +199,17 @@ const attendanceSessions = [
   { session_id: 6, class_id: 3, attendance_date: '2026-08-02', session_type: 'Full Day' },
   { session_id: 7, class_id: 3, attendance_date: '2026-08-03', session_type: 'Full Day' },
   { session_id: 8, class_id: 3, attendance_date: '2026-08-04', session_type: 'Full Day' },
+  // Dynamic yesterday & today sessions for all 5 grades (Grade 8 - Grade 12)
+  { session_id: 9, class_id: 1, attendance_date: yesterdayDate, session_type: 'Full Day' },
+  { session_id: 10, class_id: 2, attendance_date: yesterdayDate, session_type: 'Full Day' },
+  { session_id: 11, class_id: 3, attendance_date: yesterdayDate, session_type: 'Full Day' },
+  { session_id: 12, class_id: 4, attendance_date: yesterdayDate, session_type: 'Full Day' },
+  { session_id: 13, class_id: 5, attendance_date: yesterdayDate, session_type: 'Full Day' },
+  { session_id: 14, class_id: 1, attendance_date: todayDate, session_type: 'Full Day' },
+  { session_id: 15, class_id: 2, attendance_date: todayDate, session_type: 'Full Day' },
+  { session_id: 16, class_id: 3, attendance_date: todayDate, session_type: 'Full Day' },
+  { session_id: 17, class_id: 4, attendance_date: todayDate, session_type: 'Full Day' },
+  { session_id: 18, class_id: 5, attendance_date: todayDate, session_type: 'Full Day' },
 ];
 
 const studentAttendance = [
@@ -239,6 +259,48 @@ const studentAttendance = [
   { attendance_id: 31, session_id: 4, student_id: 18, status: 'Present', remarks: null },
   { attendance_id: 32, session_id: 5, student_id: 19, status: 'Present', remarks: null },
   { attendance_id: 33, session_id: 5, student_id: 20, status: 'Absent', remarks: null },
+  // Yesterday attendance across all grades (sessions 9-13)
+  { attendance_id: 34, session_id: 9, student_id: 8, status: 'Present', remarks: null },
+  { attendance_id: 35, session_id: 9, student_id: 13, status: 'Present', remarks: null },
+  { attendance_id: 36, session_id: 9, student_id: 14, status: 'Absent', remarks: 'Fever' },
+  { attendance_id: 37, session_id: 10, student_id: 4, status: 'Present', remarks: null },
+  { attendance_id: 38, session_id: 10, student_id: 5, status: 'Absent', remarks: 'Family event' },
+  { attendance_id: 39, session_id: 10, student_id: 15, status: 'Present', remarks: null },
+  { attendance_id: 40, session_id: 10, student_id: 16, status: 'Present', remarks: null },
+  { attendance_id: 41, session_id: 11, student_id: 1, status: 'Present', remarks: null },
+  { attendance_id: 42, session_id: 11, student_id: 2, status: 'Present', remarks: null },
+  { attendance_id: 43, session_id: 11, student_id: 3, status: 'Absent', remarks: 'Sick' },
+  { attendance_id: 44, session_id: 11, student_id: 7, status: 'Absent', remarks: 'Unexcused' },
+  { attendance_id: 45, session_id: 11, student_id: 12, status: 'Absent', remarks: null },
+  { attendance_id: 46, session_id: 12, student_id: 6, status: 'Present', remarks: null },
+  { attendance_id: 47, session_id: 12, student_id: 9, status: 'Present', remarks: null },
+  { attendance_id: 48, session_id: 12, student_id: 17, status: 'Present', remarks: null },
+  { attendance_id: 49, session_id: 12, student_id: 18, status: 'Late', remarks: 'Bus delay' },
+  { attendance_id: 50, session_id: 13, student_id: 10, status: 'Present', remarks: null },
+  { attendance_id: 51, session_id: 13, student_id: 11, status: 'Present', remarks: null },
+  { attendance_id: 52, session_id: 13, student_id: 19, status: 'Present', remarks: null },
+  { attendance_id: 53, session_id: 13, student_id: 20, status: 'Absent', remarks: 'Medical leave' },
+  // Today attendance across all grades (sessions 14-18)
+  { attendance_id: 54, session_id: 14, student_id: 8, status: 'Present', remarks: null },
+  { attendance_id: 55, session_id: 14, student_id: 13, status: 'Present', remarks: null },
+  { attendance_id: 56, session_id: 14, student_id: 14, status: 'Present', remarks: null },
+  { attendance_id: 57, session_id: 15, student_id: 4, status: 'Present', remarks: null },
+  { attendance_id: 58, session_id: 15, student_id: 5, status: 'Present', remarks: null },
+  { attendance_id: 59, session_id: 15, student_id: 15, status: 'Absent', remarks: 'Cold' },
+  { attendance_id: 60, session_id: 15, student_id: 16, status: 'Present', remarks: null },
+  { attendance_id: 61, session_id: 16, student_id: 1, status: 'Present', remarks: null },
+  { attendance_id: 62, session_id: 16, student_id: 2, status: 'Present', remarks: null },
+  { attendance_id: 63, session_id: 16, student_id: 3, status: 'Present', remarks: null },
+  { attendance_id: 64, session_id: 16, student_id: 7, status: 'Absent', remarks: null },
+  { attendance_id: 65, session_id: 16, student_id: 12, status: 'Absent', remarks: null },
+  { attendance_id: 66, session_id: 17, student_id: 6, status: 'Present', remarks: null },
+  { attendance_id: 67, session_id: 17, student_id: 9, status: 'Present', remarks: null },
+  { attendance_id: 68, session_id: 17, student_id: 17, status: 'Present', remarks: null },
+  { attendance_id: 69, session_id: 17, student_id: 18, status: 'Present', remarks: null },
+  { attendance_id: 70, session_id: 18, student_id: 10, status: 'Present', remarks: null },
+  { attendance_id: 71, session_id: 18, student_id: 11, status: 'Present', remarks: null },
+  { attendance_id: 72, session_id: 18, student_id: 19, status: 'Present', remarks: null },
+  { attendance_id: 73, session_id: 18, student_id: 20, status: 'Present', remarks: null },
 ];
 
 const leaveRequests = [

@@ -17,6 +17,15 @@ const MONTHS = {
 };
 
 function extractIsoDate(text) {
+  if (/\byesterday\b/i.test(text)) {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    return d.toISOString().slice(0, 10);
+  }
+  if (/\btoday\b/i.test(text)) {
+    return new Date().toISOString().slice(0, 10);
+  }
+
   const iso = text.match(/\b(\d{4}-\d{2}-\d{2})\b/);
   if (iso) return iso[1];
 
@@ -355,9 +364,57 @@ export function answerWithLocalEngine(question, history = []) {
   if (/\bfemale\b|\bgirls?\b/i.test(q)) pool = pool.filter((s) => s.gender === 'Female');
   if (/\bmale\b|\bboys?\b/i.test(q)) pool = pool.filter((s) => s.gender === 'Male');
 
-  const mentionsAtt = /\b(attendance|absent|present)\b/i.test(q);
+  const mentionsAtt = /\b(attendance|absent|present|late|excused)\b/i.test(q);
   const mentionsFee = /\b(fee|fees|paid|pending|overdue|unpaid|due|balance|collection|revenue)\b/i.test(q);
   const mentionsMarks = /\b(mark|marks|score|scores|scored|top|average)\b/i.test(q) || Boolean(subject);
+
+  // 5b. Date-specific attendance (e.g. "how many students were absent yesterday" or "absent on August 2, 2026 in 10th grade")
+  const queryDate = extractIsoDate(q);
+  if (mentionsAtt && queryDate && !/\b(join|joined|admit|admitted|admission|enroll|enrolled)\b/i.test(q)) {
+    const statusWanted = /\babsent\b/i.test(q) ? 'Absent' : /\bpresent\b/i.test(q) ? 'Present' : /\blate\b/i.test(q) ? 'Late' : /\bexcused\b/i.test(q) ? 'Excused' : null;
+    const sessMap = new Map(snap.attendanceSessions.map((s) => [s.session_id, s]));
+    const stuMap = new Map(enrichedStudents.map((s) => [s.student_id, s]));
+    const rows = snap.studentAttendance
+      .map((r) => {
+        const sess = sessMap.get(r.session_id);
+        const stu = stuMap.get(r.student_id);
+        if (!sess || !stu || sess.attendance_date !== queryDate) return null;
+        if (gradeNum && stu.grade_number !== gradeNum) return null;
+        if (statusWanted && r.status !== statusWanted) return null;
+        return {
+          student_id: stu.student_id,
+          student_name: stu.student_name,
+          class_name: stu.class_name,
+          section_name: stu.section_name,
+          attendance_date: sess.attendance_date,
+          status: r.status,
+          remarks: r.remarks || '',
+        };
+      })
+      .filter(Boolean);
+
+    const scopeText = `${gradeNum ? ` in Grade ${gradeNum}` : ''} on **${queryDate}**`;
+    if (!rows.length) {
+      return {
+        databasesUsed: ['academic', 'attendance'],
+        rowCount: 0,
+        data: [],
+        chart: { type: 'none' },
+        answer: `There were **0**${statusWanted ? ` ${statusWanted.toLowerCase()}` : ''} students${scopeText}.`,
+      };
+    }
+
+    const bullets = rows.slice(0, 8).map(
+      (r) => `- **${r.student_name}** (${r.class_name} ${r.section_name}) · **${r.status}**${r.remarks ? ` (${r.remarks})` : ''}`
+    );
+    return {
+      databasesUsed: ['academic', 'attendance'],
+      rowCount: rows.length,
+      data: rows,
+      chart: { type: 'none' },
+      answer: `There ${rows.length === 1 ? 'was' : 'were'} **${rows.length}**${statusWanted ? ` ${statusWanted.toLowerCase()}` : ''} ${rows.length === 1 ? 'student' : 'students'}${scopeText}:\n\n${bullets.join('\n')}${rows.length > 8 ? `\n\nExpand **View table & chart** below to see all ${rows.length} records.` : ''}`,
+    };
+  }
 
   const dbs = new Set(['academic']);
   if (mentionsAtt) dbs.add('attendance');
