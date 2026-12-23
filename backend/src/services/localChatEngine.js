@@ -204,18 +204,53 @@ export function answerWithLocalEngine(question, history = []) {
       };
     }
 
-    if (/\b(parent|father|mother|guardian|contact|phone|mobile|email|dob|birth|gender|section|class|grade)\b/i.test(q)) {
-      const lines = [
-        `**${targetStudent.student_name}** (${targetStudent.admission_number}) is in **${targetStudent.class_name} ${targetStudent.section_name}**.`,
-        `- Parent: **${targetStudent.parent_name}** · Contact: **${targetStudent.contact_number}**`,
-        `- Email: ${targetStudent.email} · Joined: **${targetStudent.admission_date}**`,
-      ];
+    if (/\b(email|mail)\b/i.test(q) && !/\b(parent|contact|phone|mobile)\b/i.test(q)) {
       return {
         databasesUsed: ['academic'],
         rowCount: 1,
-        data: [targetStudent],
+        data: [{ student_name: targetStudent.student_name, admission_number: targetStudent.admission_number, email: targetStudent.email }],
         chart: { type: 'none' },
-        answer: lines.join('\n'),
+        answer: `**${targetStudent.student_name}**'s email is **${targetStudent.email}**.`,
+      };
+    }
+
+    if (/\b(dob|birth|birthday|date of birth)\b/i.test(q)) {
+      return {
+        databasesUsed: ['academic'],
+        rowCount: 1,
+        data: [{ student_name: targetStudent.student_name, date_of_birth: targetStudent.date_of_birth }],
+        chart: { type: 'none' },
+        answer: `**${targetStudent.student_name}**'s date of birth is **${targetStudent.date_of_birth}**.`,
+      };
+    }
+
+    if (/\b(contact|phone|mobile|number)\b/i.test(q) && !/\b(admission)\b/i.test(q)) {
+      return {
+        databasesUsed: ['academic'],
+        rowCount: 1,
+        data: [{ student_name: targetStudent.student_name, parent_name: targetStudent.parent_name, contact_number: targetStudent.contact_number }],
+        chart: { type: 'none' },
+        answer: `**${targetStudent.student_name}**'s contact number is **${targetStudent.contact_number}** (Parent: ${targetStudent.parent_name}).`,
+      };
+    }
+
+    if (/\b(parent|father|mother|guardian)\b/i.test(q)) {
+      return {
+        databasesUsed: ['academic'],
+        rowCount: 1,
+        data: [{ student_name: targetStudent.student_name, parent_name: targetStudent.parent_name, contact_number: targetStudent.contact_number }],
+        chart: { type: 'none' },
+        answer: `**${targetStudent.student_name}**'s parent is **${targetStudent.parent_name}** (Contact: **${targetStudent.contact_number}**).`,
+      };
+    }
+
+    if (/\b(gender|section|class|grade)\b/i.test(q) && !/\b(mark|marks|score|scores|exam|subject|fee|fees|attend|absent|present)\b/i.test(q)) {
+      return {
+        databasesUsed: ['academic'],
+        rowCount: 1,
+        data: [{ student_name: targetStudent.student_name, gender: targetStudent.gender, class_name: targetStudent.class_name, section_name: targetStudent.section_name }],
+        chart: { type: 'none' },
+        answer: `**${targetStudent.student_name}** (${targetStudent.gender}) is in **${targetStudent.class_name} ${targetStudent.section_name}**.`,
       };
     }
 
@@ -429,7 +464,7 @@ export function answerWithLocalEngine(question, history = []) {
   if (/\bfemale\b|\bgirls?\b/i.test(q)) pool = pool.filter((s) => s.gender === 'Female');
   if (/\bmale\b|\bboys?\b/i.test(q)) pool = pool.filter((s) => s.gender === 'Male');
 
-  const mentionsAtt = /\b(attendance|absent|present|late|excused)\b/i.test(q);
+  const mentionsAtt = /\b(attend[ae]?n?c?e?|attandance|absent|present|late|excused)\b/i.test(q);
   const mentionsFee = /\b(fee|fees|paid|pending|overdue|unpaid|due|balance|collection|revenue)\b/i.test(q);
   const mentionsMarks = /\b(mark|marks|score|scores|scored|top|average)\b/i.test(q) || Boolean(subject);
 
