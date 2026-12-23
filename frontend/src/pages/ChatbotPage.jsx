@@ -9,7 +9,6 @@ import {
   ChevronUp,
   Download,
   Loader2,
-  ShieldCheck,
 } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -17,20 +16,10 @@ import DataTable from '../components/DataTable';
 import DynamicChart from '../components/DynamicChart';
 import { exportRowsToCsv } from '../utils/exportCsv';
 
-const INITIAL_MESSAGE = {
-  role: 'assistant',
-  answer:
-    "Hi! I'm EduMind AI. I'm strictly connected to our school's Academic, Finance, and Attendance databases—ask me anything about students, teachers, marks, fees, or attendance.",
-  databasesUsed: [],
-  queries: [],
-  data: [],
-  chart: { type: 'none' },
-};
-
 export default function ChatbotPage() {
   const { user } = useAuth();
   const [question, setQuestion] = useState('');
-  const [messages, setMessages] = useState([INITIAL_MESSAGE]);
+  const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
   const [liveStage, setLiveStage] = useState('');
   const [expandedSql, setExpandedSql] = useState({});
@@ -133,10 +122,7 @@ export default function ChatbotPage() {
           </div>
           <div>
             <h2 className="text-lg font-bold text-slate-900">EduMind AI</h2>
-            <p className="text-xs text-slate-500 flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-              Database-only assistant · Academic, Finance & Attendance
-            </p>
+            <p className="text-xs text-slate-500">School Assistant</p>
           </div>
         </div>
       </div>
@@ -263,6 +249,10 @@ export default function ChatbotPage() {
             </div>
           </div>
         )}
+        <div ref={bottomRef} className="h-4 scroll-mb-36" />
+      </div>
+
+      <div className="sticky bottom-4 space-y-2.5 bg-slate-50/90 backdrop-blur-sm pt-2">
 
         <div ref={bottomRef} className="h-2" />
       </div>
@@ -275,7 +265,7 @@ export default function ChatbotPage() {
           type="text"
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
-          placeholder="Message EduMind AI (school academics, fees, or attendance only)..."
+          placeholder="Type a message..."
           className="flex-1 px-3 py-2 text-sm focus:outline-none"
         />
         <button

@@ -363,10 +363,10 @@ export async function processNaturalLanguageQuery(question, onProgress = () => {
   if (isGreeting(question)) {
     const lower = question.trim().toLowerCase();
     const reply = lower.includes('thank')
-      ? "You're welcome! Let me know if you'd like to check anything else from the school's Academic, Finance, or Attendance databases."
+      ? "You're welcome! Let me know if you need anything else."
       : lower.includes('bye')
-        ? 'Goodbye! Feel free to come back whenever you need insights from the school databases.'
-        : "Hi there! I'm EduMind AI. Ask me anything about our school's Academic, Finance, or Attendance records—such as student marks, fee balances, or attendance.";
+        ? 'Goodbye!'
+        : 'Hi! How can I help you today?';
     return {
       question,
       mode: 'conversational',
@@ -391,8 +391,7 @@ export async function processNaturalLanguageQuery(question, onProgress = () => {
       rowCount: 0,
       data: [],
       chart: { type: 'none' },
-      answer:
-        "I'm strictly restricted to EduMind's school databases (Academic, Finance, and Attendance). I can't answer general questions outside those records—try asking about students, teachers, marks, fees, payments, or attendance.",
+      answer: "Sorry, I don't have information on that. I can only answer questions from the school records.",
     };
   }
 
@@ -412,8 +411,7 @@ export async function processNaturalLanguageQuery(question, onProgress = () => {
       rowCount: 0,
       data: [],
       chart: { type: 'none' },
-      answer:
-        "I'm strictly restricted to EduMind's school databases (Academic, Finance, and Attendance). Please ask a question about students, marks, fees, or attendance.",
+      answer: "Sorry, I don't have information on that. I can only answer questions from the school records.",
     };
   }
 
