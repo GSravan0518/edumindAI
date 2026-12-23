@@ -26,8 +26,9 @@ export default function App() {
                 </ProtectedRoute>
               }
             >
-              <Route index element={<DashboardPage />} />
-              <Route path="chatbot" element={<ChatbotPage />} />
+              <Route index element={<ChatbotPage />} />
+              <Route path="dashboard" element={<DashboardPage />} />
+              <Route path="chatbot" element={<Navigate to="/" replace />} />
               <Route path="alerts" element={<AlertsPage />} />
               <Route path="academic" element={<AcademicPage />} />
               <Route path="finance" element={<FinancePage />} />

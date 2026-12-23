@@ -7,7 +7,17 @@ import { processNaturalLanguageQuery } from '../services/aiService.js';
 const router = Router();
 
 const chatSchema = z.object({
-  question: z.string().min(3, 'Please enter a longer question.').max(500),
+  question: z.string().min(1, 'Please enter a message.').max(500),
+  history: z
+    .array(
+      z.object({
+        role: z.enum(['user', 'assistant']),
+        content: z.string().max(2000),
+      })
+    )
+    .max(20)
+    .optional()
+    .default([]),
 });
 
 router.get('/suggestions', requireAuth, (req, res) => {
@@ -24,8 +34,8 @@ router.get('/suggestions', requireAuth, (req, res) => {
 
 router.post('/', requireAuth, validateBody(chatSchema), async (req, res, next) => {
   try {
-    const { question } = req.validatedBody;
-    const result = await processNaturalLanguageQuery(question);
+    const { question, history } = req.validatedBody;
+    const result = await processNaturalLanguageQuery(question, () => {}, history);
     res.json(result);
   } catch (err) {
     next(err);
@@ -46,10 +56,14 @@ router.post('/stream', requireAuth, validateBody(chatSchema), async (req, res) =
   };
 
   try {
-    const { question } = req.validatedBody;
-    const result = await processNaturalLanguageQuery(question, (stage, info) => {
-      sendEvent('progress', { stage, ...info });
-    });
+    const { question, history } = req.validatedBody;
+    const result = await processNaturalLanguageQuery(
+      question,
+      (stage, info) => {
+        sendEvent('progress', { stage, ...info });
+      },
+      history
+    );
     sendEvent('result', result);
   } catch (err) {
     sendEvent('error', { error: err.message || 'Failed to process your question.' });

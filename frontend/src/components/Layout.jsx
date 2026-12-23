@@ -18,8 +18,8 @@ import { useAuth } from '../context/AuthContext';
 import { useRealtime } from '../context/RealtimeContext';
 
 const navItems = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/chatbot', label: 'EduMind AI Chat', icon: MessageSquareCode },
+  { to: '/', label: 'EduMind AI Chat', icon: MessageSquareCode },
+  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/alerts', label: 'Risk & Alerts', icon: ShieldAlert },
   { to: '/academic', label: 'Academics', icon: GraduationCap },
   { to: '/finance', label: 'Finance', icon: Wallet },
