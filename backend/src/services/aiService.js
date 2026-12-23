@@ -68,12 +68,83 @@ CRITICAL RULES:
   }
 }`;
 
+const STUDENT_NAMES = [
+  'aarav', 'ananya', 'vivaan', 'diya', 'ishaan', 'saanvi',
+  'rohan', 'myra', 'aditya', 'kavya', 'arnav', 'kabir',
+];
+
+function extractStudentName(question, history = []) {
+  const q = question.toLowerCase();
+  const direct = STUDENT_NAMES.find((n) => q.includes(n));
+  if (direct) return direct;
+
+  // Check recent conversation history for follow-ups like "what about his fees?"
+  const isFollowUp = /\b(his|her|their|he|she|they|him|them|more|details|fees|marks|attendance)\b/i.test(q);
+  if (isFollowUp) {
+    for (let i = history.length - 1; i >= 0; i -= 1) {
+      const content = (history[i].content || '').toLowerCase();
+      const prev = STUDENT_NAMES.find((n) => content.includes(n));
+      if (prev) return prev;
+    }
+  }
+  return null;
+}
+
 /**
  * Deterministic fallback planner when OPENAI_API_KEY is not configured,
  * supporting core single-DB and cross-DB school queries out of the box.
  */
-function buildFallbackPlan(question) {
+function buildFallbackPlan(question, history = []) {
   const q = question.toLowerCase();
+  const targetStudent = extractStudentName(question, history);
+
+  // 0. Specific student lookup (full profile or marks/fees/attendance)
+  if (targetStudent) {
+    if (q.includes('mark') || q.includes('score') || q.includes('exam') || q.includes('subject')) {
+      return {
+        databasesUsed: ['academic'],
+        joinKey: null,
+        joinType: 'inner',
+        queries: [
+          {
+            db: 'academic',
+            purpose: `Fetch exam marks for ${targetStudent}`,
+            sql: `SELECT s.student_id, s.student_name, c.class_name, sub.subject_name, e.exam_name, m.marks_obtained, m.maximum_marks FROM marks m JOIN students s ON m.student_id = s.student_id JOIN classes c ON s.class_id = c.class_id JOIN subjects sub ON m.subject_id = sub.subject_id JOIN exams e ON m.exam_id = e.exam_id WHERE s.student_name ILIKE '%${targetStudent}%' ORDER BY sub.subject_id ASC`,
+          },
+        ],
+        chartSuggestion: {
+          type: 'bar',
+          title: 'Subject Marks',
+          xKey: 'subject_name',
+          yKeys: ['marks_obtained'],
+        },
+      };
+    }
+
+    return {
+      databasesUsed: ['academic', 'finance', 'attendance'],
+      joinKey: 'student_id',
+      joinType: 'left',
+      queries: [
+        {
+          db: 'academic',
+          purpose: `Fetch academic profile for ${targetStudent}`,
+          sql: `SELECT s.student_id, s.admission_number, s.student_name, c.class_name, sec.section_name, s.parent_name, s.contact_number FROM students s JOIN classes c ON s.class_id = c.class_id JOIN sections sec ON s.section_id = sec.section_id WHERE s.student_name ILIKE '%${targetStudent}%'`,
+        },
+        {
+          db: 'finance',
+          purpose: 'Fetch fee balance and payment status',
+          sql: 'SELECT student_id, total_fee, paid_amount, (total_fee - paid_amount) AS balance_due, payment_status, due_date FROM student_fees',
+        },
+        {
+          db: 'attendance',
+          purpose: 'Fetch attendance percentage',
+          sql: `SELECT student_id, COUNT(*) AS total_sessions, SUM(CASE WHEN status = 'Present' THEN 1 ELSE 0 END) AS present_sessions, ROUND((SUM(CASE WHEN status = 'Present' THEN 1 ELSE 0 END)::numeric / NULLIF(COUNT(*), 0)) * 100, 2) AS attendance_percentage FROM student_attendance GROUP BY student_id`,
+        },
+      ],
+      chartSuggestion: { type: 'none' },
+    };
+  }
 
   // 1. Cross-DB: attendance < threshold, pending/overdue fees, and low marks in Math
   if (
@@ -297,7 +368,7 @@ function buildFallbackPlan(question) {
 
 async function generatePlan(question, history = []) {
   if (!openaiClient) {
-    return { plan: buildFallbackPlan(question), mode: 'local-fallback' };
+    return { plan: buildFallbackPlan(question, history), mode: 'local-fallback' };
   }
 
   try {
@@ -319,8 +390,26 @@ async function generatePlan(question, history = []) {
     return { plan: JSON.parse(raw), mode: 'openai' };
   } catch (err) {
     console.warn('[EduMind AI] OpenAI call failed, falling back to local planner:', err.message);
-    return { plan: buildFallbackPlan(question), mode: 'local-fallback' };
+    return { plan: buildFallbackPlan(question, history), mode: 'local-fallback' };
   }
+}
+
+function formatRowBullet(r) {
+  const parts = [];
+  const label = r.student_name || r.teacher_name || r.class_name || r.discount_name || (r.leave_id ? `Leave #${r.leave_id}` : null);
+  if (label) parts.push(`**${label}**`);
+  if (r.class_name && r.student_name) parts.push(`(${r.class_name}${r.section_name ? ` ${r.section_name}` : ''})`);
+  if (r.subject_name) parts.push(`· ${r.subject_name}`);
+  if (r.marks_obtained !== undefined) parts.push(`· Score: **${r.marks_obtained}/${r.maximum_marks ?? 100}**`);
+  if (r.average_marks !== undefined) parts.push(`· Avg Marks: **${r.average_marks}**`);
+  if (r.attendance_percentage !== undefined) parts.push(`· Attendance: **${r.attendance_percentage}%**`);
+  if (r.payment_status) parts.push(`· Fee Status: **${r.payment_status}**`);
+  if (r.balance_due !== undefined) parts.push(`(Balance Due: **$${Number(r.balance_due).toLocaleString()}**)`);
+  if (r.collected_amount !== undefined) parts.push(`· Collected: **$${Number(r.collected_amount).toLocaleString()}**, Pending: **$${Number(r.pending_amount || 0).toLocaleString()}**`);
+  if (r.qualification) parts.push(`· ${r.qualification}`);
+  if (r.discount_value !== undefined) parts.push(`· ${r.discount_type === 'Percentage' ? `${r.discount_value}%` : `$${r.discount_value}`} off (${r.criteria})`);
+  if (r.reason && r.status) parts.push(`· ${r.reason} (${r.status})`);
+  return `- ${parts.join(' ')}`;
 }
 
 async function synthesizeAnswer(question, combinedRows, queryLogs, mode) {
@@ -329,14 +418,12 @@ async function synthesizeAnswer(question, combinedRows, queryLogs, mode) {
   }
 
   if (!openaiClient || mode !== 'openai') {
-    const previewNames = combinedRows
-      .slice(0, 3)
-      .map((r) => r.student_name || r.teacher_name || r.class_name || r.discount_name)
-      .filter(Boolean);
-    const namesText = previewNames.length
-      ? ` — including ${previewNames.join(', ')}${combinedRows.length > previewNames.length ? ', and others' : ''}`
-      : '';
-    return `I found ${combinedRows.length} matching record${combinedRows.length === 1 ? '' : 's'} in our school databases${namesText}. Here are the details:`;
+    const topRows = combinedRows.slice(0, 6);
+    const bullets = topRows.map(formatRowBullet).join('\n');
+    if (combinedRows.length <= 6) {
+      return `Here is what I found in the school records (${combinedRows.length} ${combinedRows.length === 1 ? 'record' : 'records'}):\n\n${bullets}`;
+    }
+    return `I found **${combinedRows.length}** matching records in the school databases. Here are the top ${topRows.length}:\n\n${bullets}\n\nYou can expand the data table below to view all ${combinedRows.length} records.`;
   }
 
   const summaryRows = combinedRows.slice(0, 25);

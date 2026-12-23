@@ -346,6 +346,8 @@ function executeAcademicDemo(sql, params = []) {
     const cMap = classMap();
     const eMap = examMap();
     const subMap = subjectMap();
+    const nameMatch = s.match(/student_name\s+ILIKE\s+'%([^%']+)%'/i);
+    const nameFilter = nameMatch ? nameMatch[1].toLowerCase() : null;
     return marks
       .map((m) => {
         const st = students.find((x) => x.student_id === m.student_id) || {};
@@ -363,6 +365,7 @@ function executeAcademicDemo(sql, params = []) {
           maximum_marks: m.maximum_marks,
         };
       })
+      .filter((r) => !nameFilter || r.student_name.toLowerCase().includes(nameFilter))
       .sort((a, b) => a.student_id - b.student_id || a.subject_id - b.subject_id);
   }
 
@@ -400,14 +403,18 @@ function executeAcademicDemo(sql, params = []) {
   if (s.includes('FROM subjects')) return subjects;
   if (s.includes('FROM exams')) return exams;
 
-  // Default: students query (with optional class/section joins)
+  // Default: students query (with optional class/section joins and optional name filter)
   const cMap = classMap();
   const secMap = sectionMap();
-  return students.map((st) => ({
-    ...st,
-    class_name: cMap.get(st.class_id) || '',
-    section_name: secMap.get(st.section_id) || '',
-  }));
+  const nameMatch = s.match(/student_name\s+ILIKE\s+'%([^%']+)%'/i);
+  const nameFilter = nameMatch ? nameMatch[1].toLowerCase() : null;
+  return students
+    .filter((st) => !nameFilter || st.student_name.toLowerCase().includes(nameFilter))
+    .map((st) => ({
+      ...st,
+      class_name: cMap.get(st.class_id) || '',
+      section_name: secMap.get(st.section_id) || '',
+    }));
 }
 
 function executeFinanceDemo(sql) {
