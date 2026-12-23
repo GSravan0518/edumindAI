@@ -302,6 +302,8 @@ function executeAcademicDemo(sql, params = []) {
       if (!byStu.has(m.student_id)) byStu.set(m.student_id, []);
       byStu.get(m.student_id).push(m.marks_obtained);
     }
+    const classMatch = s.match(/class_name\s+ILIKE\s+'%([^%']+)%'/i);
+    const classFilter = classMatch ? classMatch[1].toLowerCase() : null;
     const limitMatch = s.match(/LIMIT\s+(\d+)/i);
     const limit = limitMatch ? Number(limitMatch[1]) : 100;
     return students
@@ -315,6 +317,7 @@ function executeAcademicDemo(sql, params = []) {
           average_marks: Number((vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(2)),
         };
       })
+      .filter((r) => !classFilter || r.class_name.toLowerCase().includes(classFilter))
       .sort((a, b) => b.average_marks - a.average_marks)
       .slice(0, limit);
   }

@@ -101,6 +101,14 @@ function extractIsoDate(question) {
   return null;
 }
 
+function extractGradeNumber(question) {
+  const m1 = question.match(/\b(?:grade|class)\s+(\d{1,2})\b/i);
+  if (m1) return m1[1];
+  const m2 = question.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:grade|class)\b/i);
+  if (m2) return m2[1];
+  return null;
+}
+
 const STUDENT_NAMES = [
   'aarav', 'ananya', 'vivaan', 'diya', 'ishaan', 'saanvi',
   'rohan', 'myra', 'aditya', 'kavya', 'arnav', 'kabir',
@@ -246,6 +254,8 @@ function buildFallbackPlan(question, history = []) {
   if (q.includes('fee') || q.includes('payment') || q.includes('revenue') || q.includes('discount') || q.includes('balance')) {
     const onlyPending = q.includes('pending') || q.includes('overdue') || q.includes('unpaid') || q.includes('due');
     const whereClause = onlyPending ? `WHERE payment_status IN ('Pending', 'Partial', 'Overdue')` : '';
+    const gradeNumber = extractGradeNumber(q);
+    const gradeWhere = gradeNumber ? ` WHERE c.class_name ILIKE '%Grade ${gradeNumber}%'` : '';
     return {
       databasesUsed: ['academic', 'finance'],
       joinKey: 'student_id',
@@ -254,7 +264,7 @@ function buildFallbackPlan(question, history = []) {
         {
           db: 'academic',
           purpose: 'Fetch student names and classes',
-          sql: 'SELECT s.student_id, s.admission_number, s.student_name, c.class_name FROM students s JOIN classes c ON s.class_id = c.class_id',
+          sql: `SELECT s.student_id, s.admission_number, s.student_name, c.class_name FROM students s JOIN classes c ON s.class_id = c.class_id${gradeWhere}`,
         },
         {
           db: 'finance',
@@ -300,6 +310,8 @@ function buildFallbackPlan(question, history = []) {
     const havingClause = threshold !== null
       ? `HAVING (SUM(CASE WHEN status = 'Present' THEN 1 ELSE 0 END)::numeric / NULLIF(COUNT(*), 0)) * 100 < ${threshold}`
       : '';
+    const gradeNumber = extractGradeNumber(q);
+    const gradeWhere = gradeNumber ? ` WHERE c.class_name ILIKE '%Grade ${gradeNumber}%'` : '';
     return {
       databasesUsed: ['academic', 'attendance'],
       joinKey: 'student_id',
@@ -307,8 +319,8 @@ function buildFallbackPlan(question, history = []) {
       queries: [
         {
           db: 'academic',
-          purpose: 'Fetch student names and classes',
-          sql: 'SELECT s.student_id, s.student_name, c.class_name FROM students s JOIN classes c ON s.class_id = c.class_id',
+          purpose: gradeNumber ? `Fetch Grade ${gradeNumber} student names and classes` : 'Fetch student names and classes',
+          sql: `SELECT s.student_id, s.student_name, c.class_name, sec.section_name FROM students s JOIN classes c ON s.class_id = c.class_id JOIN sections sec ON s.section_id = sec.section_id${gradeWhere}`,
         },
         {
           db: 'attendance',
@@ -318,7 +330,11 @@ function buildFallbackPlan(question, history = []) {
       ],
       chartSuggestion: {
         type: 'bar',
-        title: threshold !== null ? `Students with Attendance Below ${threshold}%` : 'Student Attendance Percentage',
+        title: gradeNumber
+          ? `Grade ${gradeNumber} Attendance Percentage`
+          : threshold !== null
+            ? `Students with Attendance Below ${threshold}%`
+            : 'Student Attendance Percentage',
         xKey: 'student_name',
         yKeys: ['attendance_percentage'],
       },
@@ -366,9 +382,9 @@ function buildFallbackPlan(question, history = []) {
     if (isoDate && (q.includes('join') || q.includes('admit') || q.includes('admission') || q.includes('enroll'))) {
       conditions.push(`s.admission_date = '${isoDate}'`);
     }
-    const gradeMatch = q.match(/\b(?:grade|class)\s+(\d+)\b/i);
-    if (gradeMatch) {
-      conditions.push(`c.class_name ILIKE '%Grade ${gradeMatch[1]}%'`);
+    const gradeNumber = extractGradeNumber(q);
+    if (gradeNumber) {
+      conditions.push(`c.class_name ILIKE '%Grade ${gradeNumber}%'`);
     }
     if (/\bfemale\b|\bgirls?\b/i.test(q)) {
       conditions.push(`s.gender = 'Female'`);
