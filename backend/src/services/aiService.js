@@ -68,6 +68,39 @@ CRITICAL RULES:
   }
 }`;
 
+const MONTHS = {
+  january: '01', jan: '01',
+  february: '02', feb: '02',
+  march: '03', mar: '03',
+  april: '04', apr: '04',
+  may: '05',
+  june: '06', jun: '06',
+  july: '07', jul: '07',
+  august: '08', aug: '08',
+  september: '09', sep: '09', sept: '09',
+  october: '10', oct: '10',
+  november: '11', nov: '11',
+  december: '12', dec: '12',
+};
+
+function extractIsoDate(question) {
+  const iso = question.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+  if (iso) return iso[1];
+
+  // e.g. "may 4th 2026" or "may 4, 2026"
+  const mdy = question.match(/\b([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b/i);
+  if (mdy && MONTHS[mdy[1].toLowerCase()]) {
+    return `${mdy[3]}-${MONTHS[mdy[1].toLowerCase()]}-${mdy[2].padStart(2, '0')}`;
+  }
+
+  // e.g. "4th may 2026" or "4 may 2026"
+  const dmy = question.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]+),?\s+(\d{4})\b/i);
+  if (dmy && MONTHS[dmy[2].toLowerCase()]) {
+    return `${dmy[3]}-${MONTHS[dmy[2].toLowerCase()]}-${dmy[1].padStart(2, '0')}`;
+  }
+  return null;
+}
+
 const STUDENT_NAMES = [
   'aarav', 'ananya', 'vivaan', 'diya', 'ishaan', 'saanvi',
   'rohan', 'myra', 'aditya', 'kavya', 'arnav', 'kabir',
@@ -326,8 +359,23 @@ function buildFallbackPlan(question, history = []) {
     };
   }
 
-  // 8. All students list
+  // 8. Students list / filtered by admission date, grade, or gender
   if (q.includes('student') && !q.includes('mark') && !q.includes('score') && !q.includes('top') && !q.includes('average')) {
+    const conditions = [];
+    const isoDate = extractIsoDate(q);
+    if (isoDate && (q.includes('join') || q.includes('admit') || q.includes('admission') || q.includes('enroll'))) {
+      conditions.push(`s.admission_date = '${isoDate}'`);
+    }
+    const gradeMatch = q.match(/\b(?:grade|class)\s+(\d+)\b/i);
+    if (gradeMatch) {
+      conditions.push(`c.class_name ILIKE '%Grade ${gradeMatch[1]}%'`);
+    }
+    if (/\bfemale\b|\bgirls?\b/i.test(q)) {
+      conditions.push(`s.gender = 'Female'`);
+    } else if (/\bmale\b|\bboys?\b/i.test(q)) {
+      conditions.push(`s.gender = 'Male'`);
+    }
+    const whereSql = conditions.length ? `WHERE ${conditions.join(' AND ')} ` : '';
     return {
       databasesUsed: ['academic'],
       joinKey: null,
@@ -335,8 +383,8 @@ function buildFallbackPlan(question, history = []) {
       queries: [
         {
           db: 'academic',
-          purpose: 'Fetch students with class and section details',
-          sql: 'SELECT s.student_id, s.admission_number, s.student_name, c.class_name, sec.section_name, s.parent_name, s.contact_number FROM students s JOIN classes c ON s.class_id = c.class_id JOIN sections sec ON s.section_id = sec.section_id ORDER BY s.student_id ASC',
+          purpose: 'Fetch matching students',
+          sql: `SELECT s.student_id, s.admission_number, s.student_name, s.gender, c.class_name, sec.section_name, s.admission_date, s.parent_name, s.contact_number FROM students s JOIN classes c ON s.class_id = c.class_id JOIN sections sec ON s.section_id = sec.section_id ${whereSql}ORDER BY s.student_id ASC`,
         },
       ],
       chartSuggestion: { type: 'none' },
@@ -413,17 +461,26 @@ function formatRowBullet(r) {
 }
 
 async function synthesizeAnswer(question, combinedRows, queryLogs, mode) {
+  const isCountQuery = /\b(how many|count|number of|total)\b/i.test(question);
+
   if (!combinedRows.length) {
+    if (isCountQuery) {
+      return 'There are **0** matching records in the school databases for that query.';
+    }
     return "I checked the school databases for that, and I couldn't find any matching records.";
   }
 
   if (!openaiClient || mode !== 'openai') {
     const topRows = combinedRows.slice(0, 6);
     const bullets = topRows.map(formatRowBullet).join('\n');
+    const lead = isCountQuery
+      ? `There ${combinedRows.length === 1 ? 'is' : 'are'} **${combinedRows.length}** matching ${combinedRows.length === 1 ? 'record' : 'records'} in the school databases:`
+      : `Here is what I found in the school records (${combinedRows.length} ${combinedRows.length === 1 ? 'record' : 'records'}):`;
+
     if (combinedRows.length <= 6) {
-      return `Here is what I found in the school records (${combinedRows.length} ${combinedRows.length === 1 ? 'record' : 'records'}):\n\n${bullets}`;
+      return `${lead}\n\n${bullets}`;
     }
-    return `I found **${combinedRows.length}** matching records in the school databases. Here are the top ${topRows.length}:\n\n${bullets}\n\nYou can expand the data table below to view all ${combinedRows.length} records.`;
+    return `${lead}\n\n${bullets}\n\nYou can expand the table below to view all ${combinedRows.length} records.`;
   }
 
   const summaryRows = combinedRows.slice(0, 25);

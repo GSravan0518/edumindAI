@@ -403,18 +403,28 @@ function executeAcademicDemo(sql, params = []) {
   if (s.includes('FROM subjects')) return subjects;
   if (s.includes('FROM exams')) return exams;
 
-  // Default: students query (with optional class/section joins and optional name filter)
+  // Default: students query (with optional class/section joins and optional filters)
   const cMap = classMap();
   const secMap = sectionMap();
   const nameMatch = s.match(/student_name\s+ILIKE\s+'%([^%']+)%'/i);
   const nameFilter = nameMatch ? nameMatch[1].toLowerCase() : null;
+  const admDateMatch = s.match(/admission_date\s*=\s*'(\d{4}-\d{2}-\d{2})'/i);
+  const admDateFilter = admDateMatch ? admDateMatch[1] : null;
+  const classMatch = s.match(/class_name\s+ILIKE\s+'%([^%']+)%'/i);
+  const classFilter = classMatch ? classMatch[1].toLowerCase() : null;
+  const genderMatch = s.match(/gender\s*=\s*'([^']+)'/i);
+  const genderFilter = genderMatch ? genderMatch[1].toLowerCase() : null;
+
   return students
-    .filter((st) => !nameFilter || st.student_name.toLowerCase().includes(nameFilter))
     .map((st) => ({
       ...st,
       class_name: cMap.get(st.class_id) || '',
       section_name: secMap.get(st.section_id) || '',
-    }));
+    }))
+    .filter((st) => !nameFilter || st.student_name.toLowerCase().includes(nameFilter))
+    .filter((st) => !admDateFilter || st.admission_date === admDateFilter)
+    .filter((st) => !classFilter || st.class_name.toLowerCase().includes(classFilter))
+    .filter((st) => !genderFilter || st.gender.toLowerCase() === genderFilter);
 }
 
 function executeFinanceDemo(sql) {
