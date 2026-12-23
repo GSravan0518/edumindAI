@@ -1,0 +1,471 @@
+import { getDemoSnapshot } from '../config/demoData.js';
+import { computeStudentRiskProfiles } from './riskAlertService.js';
+
+const MONTHS = {
+  january: '01', jan: '01',
+  february: '02', feb: '02',
+  march: '03', mar: '03',
+  april: '04', apr: '04',
+  may: '05',
+  june: '06', jun: '06',
+  july: '07', jul: '07',
+  august: '08', aug: '08',
+  september: '09', sep: '09', sept: '09',
+  october: '10', oct: '10',
+  november: '11', nov: '11',
+  december: '12', dec: '12',
+};
+
+function extractIsoDate(text) {
+  const iso = text.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+  if (iso) return iso[1];
+
+  const mdy = text.match(/\b([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b/i);
+  if (mdy && MONTHS[mdy[1].toLowerCase()]) {
+    return `${mdy[3]}-${MONTHS[mdy[1].toLowerCase()]}-${mdy[2].padStart(2, '0')}`;
+  }
+
+  const dmy = text.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]+),?\s+(\d{4})\b/i);
+  if (dmy && MONTHS[dmy[2].toLowerCase()]) {
+    return `${dmy[3]}-${MONTHS[dmy[2].toLowerCase()]}-${dmy[1].padStart(2, '0')}`;
+  }
+  return null;
+}
+
+function extractGradeNumber(text) {
+  const m1 = text.match(/\b(?:grade|class)\s+(\d{1,2})\b/i);
+  if (m1) return Number(m1[1]);
+  const m2 = text.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:grade|class)\b/i);
+  if (m2) return Number(m2[1]);
+  return null;
+}
+
+function extractThreshold(text) {
+  const below = text.match(/(?:below|under|less than|<)\s*(\d+(?:\.\d+)?)/i);
+  if (below) return { op: '<', value: Number(below[1]) };
+  const above = text.match(/(?:above|over|more than|greater than|>|at least|>=)\s*(\d+(?:\.\d+)?)/i);
+  if (above) return { op: '>=', value: Number(above[1]) };
+  const exact = text.match(/\b(100)\s*%/);
+  if (exact) return { op: '===', value: 100 };
+  return null;
+}
+
+function matchesThreshold(val, threshold) {
+  if (!threshold) return true;
+  if (threshold.op === '<') return val < threshold.value;
+  if (threshold.op === '>=') return val >= threshold.value;
+  if (threshold.op === '===') return val === threshold.value;
+  return true;
+}
+
+function buildEnrichedStudents(snap) {
+  const classMap = new Map(snap.classes.map((c) => [c.class_id, c.class_name]));
+  const secMap = new Map(snap.sections.map((s) => [s.section_id, s.section_name]));
+  const subMap = new Map(snap.subjects.map((s) => [s.subject_id, s.subject_name]));
+  const feeMap = new Map(snap.studentFees.map((f) => [f.student_id, f]));
+
+  const attAgg = new Map();
+  for (const r of snap.studentAttendance) {
+    if (!attAgg.has(r.student_id)) attAgg.set(r.student_id, { total: 0, present: 0, absent: 0 });
+    const a = attAgg.get(r.student_id);
+    a.total += 1;
+    if (r.status === 'Present') a.present += 1;
+    if (r.status === 'Absent') a.absent += 1;
+  }
+
+  return snap.students.map((s) => {
+    const stuMarks = snap.marks
+      .filter((m) => m.student_id === s.student_id)
+      .map((m) => ({
+        subject_name: subMap.get(m.subject_id) || `Subject #${m.subject_id}`,
+        marks_obtained: m.marks_obtained,
+        maximum_marks: m.maximum_marks,
+      }));
+    const avgMarks = stuMarks.length
+      ? Number((stuMarks.reduce((acc, m) => acc + m.marks_obtained, 0) / stuMarks.length).toFixed(2))
+      : null;
+    const fee = feeMap.get(s.student_id);
+    const att = attAgg.get(s.student_id) || { total: 0, present: 0, absent: 0 };
+    const attPct = att.total ? Number(((att.present / att.total) * 100).toFixed(2)) : 0;
+
+    return {
+      ...s,
+      class_name: classMap.get(s.class_id) || '',
+      grade_number: s.class_id + 7,
+      section_name: secMap.get(s.section_id) || '',
+      marks: stuMarks,
+      average_marks: avgMarks,
+      total_fee: fee ? fee.total_fee : 0,
+      paid_amount: fee ? fee.paid_amount : 0,
+      balance_due: fee ? fee.total_fee - fee.paid_amount : 0,
+      payment_status: fee ? fee.payment_status : 'N/A',
+      due_date: fee ? fee.due_date : null,
+      total_sessions: att.total,
+      present_sessions: att.present,
+      absent_sessions: att.absent,
+      attendance_percentage: attPct,
+    };
+  });
+}
+
+function findEntityInTextOrHistory(text, history, items, nameKey) {
+  const q = text.toLowerCase();
+  const match = (str) =>
+    items.find((item) => {
+      const full = item[nameKey].toLowerCase();
+      const parts = full.split(/\s+/).filter((p) => p.length > 2 && !['dr.', 'prof.', 'ms.', 'mr.'].includes(p));
+      return str.includes(full) || parts.some((p) => new RegExp(`\\b${p}\\b`, 'i').test(str));
+    });
+
+  const direct = match(q);
+  if (direct) return direct;
+
+  if (/\b(he|she|his|her|him|they|their|them|this student|that student|contact|parent|phone|email|fees|marks|attendance)\b/i.test(q)) {
+    for (let i = history.length - 1; i >= 0; i -= 1) {
+      const found = match((history[i].content || '').toLowerCase());
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function detectSubject(text, subjects) {
+  const q = text.toLowerCase();
+  if (/\bmath\b/.test(q)) return subjects.find((s) => s.subject_name === 'Mathematics') || null;
+  if (/\bcs\b/.test(q)) return subjects.find((s) => s.subject_name === 'Computer Science') || null;
+  const sorted = [...subjects].sort((a, b) => b.subject_name.length - a.subject_name.length);
+  return sorted.find((s) => q.includes(s.subject_name.toLowerCase())) || null;
+}
+
+export function answerWithLocalEngine(question, history = []) {
+  const snap = getDemoSnapshot();
+  const q = question.toLowerCase().trim();
+  const enrichedStudents = buildEnrichedStudents(snap);
+
+  const gradeNum = extractGradeNumber(q);
+  const threshold = extractThreshold(q);
+  const isCount = /\b(how many|count|number of)\b/i.test(q);
+  const wantsHighest = /\b(highest|top|best|max|maximum|rank\s*1|first)\b/i.test(q);
+  const wantsLowest = /\b(lowest|worst|min|minimum|weakest|bottom)\b/i.test(q);
+  const wantsAverage = /\b(average|avg|mean)\b/i.test(q);
+  const subject = detectSubject(q, snap.subjects);
+
+  // 1. Specific student lookup
+  const targetStudent = findEntityInTextOrHistory(q, history, enrichedStudents, 'student_name');
+  if (targetStudent) {
+    const dbs = ['academic'];
+    const lines = [];
+
+    if (/\b(parent|father|mother|guardian|contact|phone|mobile|email|admission|joined|dob|birth|gender|section|class|grade)\b/i.test(q)) {
+      lines.push(
+        `**${targetStudent.student_name}** (${targetStudent.admission_number}) is in **${targetStudent.class_name} ${targetStudent.section_name}**.`,
+        `- Parent: **${targetStudent.parent_name}** · Contact: **${targetStudent.contact_number}**`,
+        `- Email: ${targetStudent.email} · Joined: **${targetStudent.admission_date}**`
+      );
+      return {
+        databasesUsed: dbs,
+        rowCount: 1,
+        data: [targetStudent],
+        chart: { type: 'none' },
+        answer: lines.join('\n'),
+      };
+    }
+
+    if (/\b(mark|marks|score|scores|exam|grade|subject)\b/i.test(q)) {
+      const filteredMarks = subject
+        ? targetStudent.marks.filter((m) => m.subject_name === subject.subject_name)
+        : targetStudent.marks;
+      const bullets = filteredMarks.map((m) => `- **${m.subject_name}**: ${m.marks_obtained}/${m.maximum_marks}`);
+      return {
+        databasesUsed: ['academic'],
+        rowCount: filteredMarks.length,
+        data: filteredMarks.map((m) => ({ student_name: targetStudent.student_name, ...m })),
+        chart: filteredMarks.length > 1 ? { type: 'bar', title: `${targetStudent.student_name} Marks`, xKey: 'subject_name', yKeys: ['marks_obtained'] } : { type: 'none' },
+        answer: filteredMarks.length
+          ? `Here are **${targetStudent.student_name}**'s exam marks (Average: **${targetStudent.average_marks}**):\n\n${bullets.join('\n')}`
+          : `I couldn't find any marks for **${targetStudent.student_name}** in ${subject?.subject_name || 'that subject'}.`,
+      };
+    }
+
+    if (/\b(fee|fees|paid|pending|overdue|balance|due|payment)\b/i.test(q)) {
+      return {
+        databasesUsed: ['academic', 'finance'],
+        rowCount: 1,
+        data: [{
+          student_name: targetStudent.student_name,
+          class_name: targetStudent.class_name,
+          total_fee: targetStudent.total_fee,
+          paid_amount: targetStudent.paid_amount,
+          balance_due: targetStudent.balance_due,
+          payment_status: targetStudent.payment_status,
+          due_date: targetStudent.due_date,
+        }],
+        chart: { type: 'none' },
+        answer: `**${targetStudent.student_name}** (${targetStudent.class_name}) has a fee status of **${targetStudent.payment_status}**:\n\n- Total Fee: **$${targetStudent.total_fee.toLocaleString()}**\n- Paid: **$${targetStudent.paid_amount.toLocaleString()}**\n- Balance Due: **$${targetStudent.balance_due.toLocaleString()}** (Due: ${targetStudent.due_date})`,
+      };
+    }
+
+    if (/\b(attendance|absent|present|session)\b/i.test(q)) {
+      return {
+        databasesUsed: ['academic', 'attendance'],
+        rowCount: 1,
+        data: [{
+          student_name: targetStudent.student_name,
+          class_name: targetStudent.class_name,
+          attendance_percentage: targetStudent.attendance_percentage,
+          present_sessions: targetStudent.present_sessions,
+          total_sessions: targetStudent.total_sessions,
+        }],
+        chart: { type: 'none' },
+        answer: `**${targetStudent.student_name}** (${targetStudent.class_name}) has **${targetStudent.attendance_percentage}%** attendance (${targetStudent.present_sessions} present out of ${targetStudent.total_sessions} sessions).`,
+      };
+    }
+
+    // Full student overview
+    const marksText = targetStudent.marks.map((m) => `${m.subject_name}: ${m.marks_obtained}/${m.maximum_marks}`).join(', ');
+    return {
+      databasesUsed: ['academic', 'finance', 'attendance'],
+      rowCount: 1,
+      data: [targetStudent],
+      chart: { type: 'none' },
+      answer: `Here is **${targetStudent.student_name}**'s summary (${targetStudent.class_name} ${targetStudent.section_name}, ${targetStudent.admission_number}):\n\n- **Marks**: ${marksText || 'None recorded'} (Avg: **${targetStudent.average_marks ?? 'N/A'}**)\n- **Attendance**: **${targetStudent.attendance_percentage}%** (${targetStudent.present_sessions}/${targetStudent.total_sessions} sessions)\n- **Fees**: **${targetStudent.payment_status}** — Paid $${targetStudent.paid_amount.toLocaleString()} of $${targetStudent.total_fee.toLocaleString()} (Balance Due: **$${targetStudent.balance_due.toLocaleString()}**)\n- **Parent**: ${targetStudent.parent_name} (${targetStudent.contact_number})`,
+    };
+  }
+
+  // 2. Teachers / Faculty
+  const subMap = new Map(snap.subjects.map((s) => [s.subject_id, s.subject_name]));
+  const classMap = new Map(snap.classes.map((c) => [c.class_id, c.class_name]));
+  const targetTeacher = findEntityInTextOrHistory(q, history, snap.teachers, 'teacher_name');
+  if (targetTeacher || /\b(teacher|teachers|faculty|who teaches)\b/i.test(q)) {
+    const teacherRows = snap.teachers
+      .filter((t) => !targetTeacher || t.teacher_id === targetTeacher.teacher_id)
+      .map((t) => {
+        const assigned = snap.teacherSubjects.filter((ts) => ts.teacher_id === t.teacher_id);
+        return {
+          ...t,
+          subjects: assigned.map((a) => subMap.get(a.subject_id)).filter(Boolean).join(', '),
+          classes: assigned.map((a) => classMap.get(a.class_id)).filter(Boolean).join(', '),
+        };
+      })
+      .filter((t) => !subject || t.subjects.toLowerCase().includes(subject.subject_name.toLowerCase()))
+      .filter((t) => !gradeNum || t.classes.toLowerCase().includes(`grade ${gradeNum}`));
+
+    if (!teacherRows.length) {
+      return { databasesUsed: ['academic'], rowCount: 0, data: [], chart: { type: 'none' }, answer: 'No matching teachers were found in the school records.' };
+    }
+    const bullets = teacherRows.map(
+      (t) => `- **${t.teacher_name}** (${t.qualification}) — Teaches **${t.subjects || 'General'}** (${t.classes || 'All'}) · ${t.email}`
+    );
+    return {
+      databasesUsed: ['academic'],
+      rowCount: teacherRows.length,
+      data: teacherRows,
+      chart: { type: 'none' },
+      answer: isCount
+        ? `There ${teacherRows.length === 1 ? 'is' : 'are'} **${teacherRows.length}** matching ${teacherRows.length === 1 ? 'teacher' : 'teachers'}:\n\n${bullets.join('\n')}`
+        : `Here ${teacherRows.length === 1 ? 'is' : 'are'} the teacher details:\n\n${bullets.join('\n')}`,
+    };
+  }
+
+  // 3. Risk & Alerts
+  if (/\b(risk|critical|at risk|alert|alerts)\b/i.test(q)) {
+    const stuRows = enrichedStudents.map((s) => ({ student_id: s.student_id, student_name: s.student_name, class_name: s.class_name, section_name: s.section_name, admission_number: s.admission_number, parent_name: s.parent_name, contact_number: s.contact_number }));
+    const markRows = snap.marks.map((m) => ({ student_id: m.student_id, marks_obtained: m.marks_obtained, subject_name: subMap.get(m.subject_id) || '' }));
+    const feeRows = snap.studentFees.map((f) => ({ student_id: f.student_id, total_fee: f.total_fee, paid_amount: f.paid_amount, balance_due: f.total_fee - f.paid_amount, payment_status: f.payment_status }));
+    const attRows = enrichedStudents.map((s) => ({ student_id: s.student_id, attendance_percentage: s.attendance_percentage }));
+    const { summary, alerts } = computeStudentRiskProfiles(stuRows, markRows, feeRows, attRows);
+    const filtered = /\bcritical\b/i.test(q) ? alerts.filter((a) => a.risk_level === 'Critical') : /\bhigh\b/i.test(q) ? alerts.filter((a) => a.risk_level === 'High') : alerts.filter((a) => a.risk_score > 0);
+    const bullets = filtered.slice(0, 6).map((a) => `- **${a.student_name}** (${a.class_name}) · Risk: **${a.risk_level}** (Score: ${a.risk_score}) — ${a.factors.join('; ')}`);
+    return {
+      databasesUsed: ['academic', 'finance', 'attendance'],
+      rowCount: filtered.length,
+      data: filtered,
+      chart: { type: 'none' },
+      answer: `Out of **${summary.totalEvaluated}** students, **${summary.critical}** are Critical risk and **${summary.high}** are High risk:\n\n${bullets.join('\n')}`,
+    };
+  }
+
+  // 4. Leave requests
+  if (/\bleave\b/i.test(q)) {
+    const sName = new Map(snap.students.map((s) => [s.student_id, s.student_name]));
+    const tName = new Map(snap.teachers.map((t) => [t.teacher_id, t.teacher_name]));
+    const statusFilter = /\bpending\b/i.test(q) ? 'Pending' : /\bapproved\b/i.test(q) ? 'Approved' : /\brejected\b/i.test(q) ? 'Rejected' : null;
+    const rows = snap.leaveRequests
+      .map((l) => ({
+        ...l,
+        applicant_name: l.applicant_type === 'Student' ? sName.get(l.student_id) : tName.get(l.teacher_id),
+      }))
+      .filter((l) => !statusFilter || l.status === statusFilter);
+    const bullets = rows.map((l) => `- **${l.applicant_name}** (${l.applicant_type}) · ${l.start_date} to ${l.end_date} · **${l.status}** (${l.reason})`);
+    return {
+      databasesUsed: ['academic', 'attendance'],
+      rowCount: rows.length,
+      data: rows,
+      chart: { type: 'none' },
+      answer: rows.length ? `Found **${rows.length}** leave request(s):\n\n${bullets.join('\n')}` : 'No matching leave requests found.',
+    };
+  }
+
+  // 5. Discounts / Subjects / Exams / Classes metadata
+  if (/\bdiscount/i.test(q)) {
+    const bullets = snap.discounts.map((d) => `- **${d.discount_name}**: ${d.discount_type === 'Percentage' ? `${d.discount_value}%` : `$${d.discount_value}`} off (${d.criteria})`);
+    return { databasesUsed: ['finance'], rowCount: snap.discounts.length, data: snap.discounts, chart: { type: 'none' }, answer: `Available fee discounts:\n\n${bullets.join('\n')}` };
+  }
+  if (/\bsubjects?\b/i.test(q) && !/\b(mark|score|highest|lowest|average|below|above)\b/i.test(q)) {
+    const bullets = snap.subjects.map((s) => `- **${s.subject_name}**`);
+    return { databasesUsed: ['academic'], rowCount: snap.subjects.length, data: snap.subjects, chart: { type: 'none' }, answer: `There are **${snap.subjects.length}** subjects taught:\n\n${bullets.join('\n')}` };
+  }
+  if (/\bexams?\b/i.test(q) && !/\b(mark|score|highest|lowest|average)\b/i.test(q)) {
+    const bullets = snap.exams.map((e) => `- **${e.exam_name}** (${e.academic_year})`);
+    return { databasesUsed: ['academic'], rowCount: snap.exams.length, data: snap.exams, chart: { type: 'none' }, answer: `Scheduled exams:\n\n${bullets.join('\n')}` };
+  }
+
+  // 6. Multi-criteria / Attendance / Fees / Marks / Students filtering
+  let pool = enrichedStudents.filter((s) => !gradeNum || s.grade_number === gradeNum);
+  const admDate = extractIsoDate(q);
+  if (admDate && /\b(join|joined|admit|admitted|admission|enroll|enrolled)\b/i.test(q)) {
+    pool = pool.filter((s) => s.admission_date === admDate);
+  }
+  if (/\bfemale\b|\bgirls?\b/i.test(q)) pool = pool.filter((s) => s.gender === 'Female');
+  if (/\bmale\b|\bboys?\b/i.test(q)) pool = pool.filter((s) => s.gender === 'Male');
+
+  const mentionsAtt = /\b(attendance|absent|present)\b/i.test(q);
+  const mentionsFee = /\b(fee|fees|paid|pending|overdue|unpaid|due|balance|collection|revenue)\b/i.test(q);
+  const mentionsMarks = /\b(mark|marks|score|scores|scored|top|average)\b/i.test(q) || Boolean(subject);
+
+  const dbs = new Set(['academic']);
+  if (mentionsAtt) dbs.add('attendance');
+  if (mentionsFee) dbs.add('finance');
+
+  // Apply attendance threshold
+  if (mentionsAtt && threshold) {
+    pool = pool.filter((s) => matchesThreshold(s.attendance_percentage, threshold));
+  }
+
+  // Apply fee status filters
+  if (mentionsFee) {
+    if (/\b(pending|overdue|unpaid|due)\b/i.test(q)) {
+      pool = pool.filter((s) => ['Pending', 'Partial', 'Overdue'].includes(s.payment_status));
+    } else if (/\bpaid\b/i.test(q) && !/\bunpaid\b/i.test(q)) {
+      pool = pool.filter((s) => s.payment_status === 'Paid');
+    }
+  }
+
+  // Apply subject/marks filters
+  if (mentionsMarks) {
+    if (subject) {
+      pool = pool
+        .map((s) => {
+          const m = s.marks.find((x) => x.subject_name === subject.subject_name);
+          return m ? { ...s, subject_name: subject.subject_name, marks_obtained: m.marks_obtained } : null;
+        })
+        .filter(Boolean);
+      if (threshold && !mentionsAtt) {
+        pool = pool.filter((s) => matchesThreshold(s.marks_obtained, threshold));
+      }
+    } else if (threshold && !mentionsAtt) {
+      pool = pool.filter((s) => s.average_marks !== null && matchesThreshold(s.average_marks, threshold));
+    }
+  }
+
+  // Handle "total / average" aggregations
+  if (wantsAverage && mentionsAtt && !wantsHighest && !wantsLowest) {
+    const avg = pool.length ? (pool.reduce((a, b) => a + b.attendance_percentage, 0) / pool.length).toFixed(2) : 0;
+    return {
+      databasesUsed: [...dbs],
+      rowCount: pool.length,
+      data: pool,
+      chart: { type: 'bar', title: gradeNum ? `Grade ${gradeNum} Attendance` : 'Student Attendance', xKey: 'student_name', yKeys: ['attendance_percentage'] },
+      answer: `The average attendance${gradeNum ? ` for Grade ${gradeNum}` : ''} across **${pool.length}** students is **${avg}%**.`,
+    };
+  }
+
+  if (wantsAverage && mentionsMarks && !wantsHighest && !wantsLowest) {
+    const vals = pool.map((s) => (subject ? s.marks_obtained : s.average_marks)).filter((v) => v !== null && v !== undefined);
+    const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(2) : 0;
+    return {
+      databasesUsed: [...dbs],
+      rowCount: pool.length,
+      data: pool,
+      chart: { type: 'none' },
+      answer: `The average ${subject ? subject.subject_name : 'overall'} score${gradeNum ? ` in Grade ${gradeNum}` : ''} is **${avg}** across ${vals.length} student(s).`,
+    };
+  }
+
+  if (mentionsFee && (/\btotal\b|\bcollection\b|\brevenue\b|\bsum\b/i.test(q) || /\bby class\b|\bby grade\b/i.test(q))) {
+    const totalBilled = pool.reduce((a, s) => a + s.total_fee, 0);
+    const totalPaid = pool.reduce((a, s) => a + s.paid_amount, 0);
+    const totalPending = totalBilled - totalPaid;
+    return {
+      databasesUsed: [...dbs],
+      rowCount: pool.length,
+      data: pool.map((s) => ({ student_name: s.student_name, class_name: s.class_name, total_fee: s.total_fee, paid_amount: s.paid_amount, balance_due: s.balance_due, payment_status: s.payment_status })),
+      chart: { type: 'bar', title: 'Fee Collection vs Balance Due', xKey: 'student_name', yKeys: ['paid_amount', 'balance_due'] },
+      answer: `Fee summary${gradeNum ? ` for Grade ${gradeNum}` : ''} (${pool.length} students):\n\n- Total Billed: **$${totalBilled.toLocaleString()}**\n- Total Collected: **$${totalPaid.toLocaleString()}**\n- Total Pending: **$${totalPending.toLocaleString()}**`,
+    };
+  }
+
+  // Sorting for highest / lowest / top N
+  const topNMatch = q.match(/\btop\s+(\d+)\b/i);
+  const topN = topNMatch ? Number(topNMatch[1]) : null;
+  if (wantsHighest || wantsLowest || topN) {
+    const metric = mentionsAtt
+      ? 'attendance_percentage'
+      : mentionsFee
+        ? 'balance_due'
+        : subject
+          ? 'marks_obtained'
+          : 'average_marks';
+    pool = [...pool]
+      .filter((s) => s[metric] !== null && s[metric] !== undefined)
+      .sort((a, b) => (wantsLowest ? a[metric] - b[metric] : b[metric] - a[metric]));
+    if (topN) pool = pool.slice(0, topN);
+    else if (wantsHighest || wantsLowest) pool = pool.slice(0, 3);
+  }
+
+  if (!pool.length) {
+    return {
+      databasesUsed: [...dbs],
+      rowCount: 0,
+      data: [],
+      chart: { type: 'none' },
+      answer: isCount
+        ? 'There are **0** matching records in the school databases.'
+        : "I checked the school databases, and I couldn't find any matching records.",
+    };
+  }
+
+  const formatLine = (s) => {
+    const details = [];
+    if (subject && s.marks_obtained !== undefined) details.push(`${subject.subject_name}: **${s.marks_obtained}/100**`);
+    else if (mentionsMarks && s.average_marks !== null) details.push(`Avg Marks: **${s.average_marks}**`);
+    if (mentionsAtt) details.push(`Attendance: **${s.attendance_percentage}%**`);
+    if (mentionsFee) details.push(`Fees: **${s.payment_status}** (Balance: **$${s.balance_due.toLocaleString()}**)`);
+    return `- **${s.student_name}** (${s.class_name} ${s.section_name})${details.length ? ` · ${details.join(' · ')}` : ''}`;
+  };
+
+  const shown = pool.slice(0, 6);
+  const bullets = shown.map(formatLine).join('\n');
+  const lead = isCount
+    ? `There ${pool.length === 1 ? 'is' : 'are'} **${pool.length}** matching ${pool.length === 1 ? 'student' : 'students'}:`
+    : pool.length <= 6
+      ? `Here is what I found (${pool.length} ${pool.length === 1 ? 'record' : 'records'}):`
+      : `I found **${pool.length}** matching records. Here are the first ${shown.length}:`;
+
+  const chart =
+    mentionsAtt && pool.length > 1
+      ? { type: 'bar', title: gradeNum ? `Grade ${gradeNum} Attendance` : 'Attendance %', xKey: 'student_name', yKeys: ['attendance_percentage'] }
+      : mentionsFee && pool.length > 1
+        ? { type: 'bar', title: 'Fee Balance Due', xKey: 'student_name', yKeys: ['balance_due', 'paid_amount'] }
+        : mentionsMarks && pool.length > 1
+          ? { type: 'bar', title: subject ? `${subject.subject_name} Marks` : 'Average Marks', xKey: 'student_name', yKeys: [subject ? 'marks_obtained' : 'average_marks'] }
+          : { type: 'none' };
+
+  return {
+    databasesUsed: [...dbs],
+    rowCount: pool.length,
+    data: pool,
+    chart,
+    answer: pool.length > 6 ? `${lead}\n\n${bullets}\n\nExpand **View table & chart** below to see all ${pool.length} records.` : `${lead}\n\n${bullets}`,
+  };
+}

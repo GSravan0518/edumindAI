@@ -584,6 +584,27 @@ function executeAttendanceDemo(sql, params = []) {
   return filtered.sort((a, b) => a.attendance_percentage - b.attendance_percentage);
 }
 
+export function getDemoSnapshot() {
+  return {
+    classes,
+    sections,
+    subjects,
+    exams,
+    teachers,
+    teacherSubjects,
+    students,
+    marks,
+    feeCategories,
+    feeStructures,
+    studentFees,
+    payments,
+    discounts,
+    attendanceSessions,
+    studentAttendance,
+    leaveRequests,
+  };
+}
+
 export function executeDemoQuery(dbKey, sql, params = []) {
   if (dbKey === 'academic') return executeAcademicDemo(sql, params);
   if (dbKey === 'finance') return executeFinanceDemo(sql);

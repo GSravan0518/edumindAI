@@ -1,7 +1,9 @@
 import OpenAI from 'openai';
 import { env } from '../config/env.js';
+import { isDemoMode } from '../config/databases.js';
 import { getSchemaPromptText } from './schemaRegistry.js';
 import { executeQueryPlan } from './queryOrchestrator.js';
+import { answerWithLocalEngine } from './localChatEngine.js';
 
 const hasRealOpenAiKey =
   Boolean(env.OPENAI_API_KEY) && !env.OPENAI_API_KEY.includes('your-openai-api-key');
@@ -10,14 +12,14 @@ const openaiClient = hasRealOpenAiKey ? new OpenAI({ apiKey: env.OPENAI_API_KEY 
 const GREETING_RE = /^(hi|hello|hey|good\s+(morning|afternoon|evening)|howdy|greetings|thanks|thank\s+you|thx|ok|okay|bye|goodbye)[!.\s?]*$/i;
 
 const DB_KEYWORDS = [
-  'student', 'students', 'pupil', 'admission', 'parent',
-  'teacher', 'teachers', 'faculty', 'staff',
-  'class', 'classes', 'grade', 'section', 'sections',
+  'student', 'students', 'pupil', 'admission', 'admitted', 'joined', 'join', 'enroll', 'enrolled', 'parent', 'guardian', 'contact', 'phone', 'mobile', 'email', 'dob', 'birth',
+  'teacher', 'teachers', 'faculty', 'staff', 'teaches', 'qualification',
+  'class', 'classes', 'grade', 'section', 'sections', 'male', 'female', 'boy', 'boys', 'girl', 'girls',
   'subject', 'subjects', 'math', 'mathematics', 'science', 'english', 'history', 'computer',
-  'exam', 'exams', 'mark', 'marks', 'score', 'scores', 'scored', 'average', 'top', 'lowest', 'highest',
+  'exam', 'exams', 'mark', 'marks', 'score', 'scores', 'scored', 'average', 'top', 'lowest', 'highest', 'best', 'worst',
   'fee', 'fees', 'payment', 'payments', 'paid', 'pending', 'overdue', 'unpaid', 'due', 'balance', 'discount', 'discounts', 'tuition', 'revenue', 'collection', 'billed',
   'attendance', 'absent', 'present', 'late', 'excused', 'session', 'sessions', 'leave', 'leaves',
-  'risk', 'alert', 'alerts', 'database', 'databases', 'school',
+  'risk', 'critical', 'alert', 'alerts', 'database', 'databases', 'school',
   'aarav', 'ananya', 'vivaan', 'diya', 'ishaan', 'saanvi', 'rohan', 'myra', 'aditya', 'kavya', 'arnav', 'kabir', 'meera', 'arjun', 'priya', 'vikram',
 ];
 
@@ -558,6 +560,22 @@ export async function processNaturalLanguageQuery(question, onProgress = () => {
   onProgress('planning', {
     message: 'Understanding your question and checking the relevant school databases...',
   });
+
+  if (!openaiClient && isDemoMode('academic')) {
+    const localResult = answerWithLocalEngine(question, history);
+    onProgress('synthesizing', {
+      message: `Found ${localResult.rowCount} record(s)...`,
+      rowCount: localResult.rowCount,
+    });
+    return {
+      question,
+      mode: 'local-engine',
+      joinKey: null,
+      queries: [],
+      ...localResult,
+    };
+  }
+
   const { plan, mode } = await generatePlan(question, history);
 
   if (plan?.outOfScope || !plan?.queries?.length) {
