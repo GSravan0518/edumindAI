@@ -306,10 +306,29 @@ export function answerWithLocalEngine(question, history = []) {
     };
   }
 
-  // 5. Discounts / Subjects / Exams / Classes metadata
+  // 5. Discounts / Subjects / Exams / Classes / Payments metadata
   if (/\bdiscount/i.test(q)) {
     const bullets = snap.discounts.map((d) => `- **${d.discount_name}**: ${d.discount_type === 'Percentage' ? `${d.discount_value}%` : `$${d.discount_value}`} off (${d.criteria})`);
     return { databasesUsed: ['finance'], rowCount: snap.discounts.length, data: snap.discounts, chart: { type: 'none' }, answer: `Available fee discounts:\n\n${bullets.join('\n')}` };
+  }
+  if (/\bpayments?\b/i.test(q) && !/\b(status|pending|overdue|due|unpaid)\b/i.test(q)) {
+    const methodFilter = /\bupi\b/i.test(q) ? 'UPI' : /\bcard\b/i.test(q) ? 'Card' : /\bbank/i.test(q) ? 'Bank Transfer' : /\bcash\b/i.test(q) ? 'Cash' : null;
+    const feeToStu = new Map(snap.studentFees.map((f) => [f.fee_id, f.student_id]));
+    const stuName = new Map(snap.students.map((s) => [s.student_id, s.student_name]));
+    const rows = snap.payments
+      .map((p) => ({ ...p, student_name: stuName.get(feeToStu.get(p.fee_id)) || `Fee #${p.fee_id}` }))
+      .filter((p) => !methodFilter || p.payment_method === methodFilter);
+    const total = rows.reduce((a, p) => a + p.amount_paid, 0);
+    const bullets = rows.slice(0, 6).map((p) => `- **${p.student_name}** · $${p.amount_paid.toLocaleString()} via **${p.payment_method}** (${p.payment_date}, ${p.transaction_reference})`);
+    return {
+      databasesUsed: ['academic', 'finance'],
+      rowCount: rows.length,
+      data: rows,
+      chart: { type: 'none' },
+      answer: rows.length
+        ? `Found **${rows.length}** payment(s) totaling **$${total.toLocaleString()}**:\n\n${bullets.join('\n')}`
+        : 'No matching payments found.',
+    };
   }
   if (/\bsubjects?\b/i.test(q) && !/\b(mark|score|highest|lowest|average|below|above)\b/i.test(q)) {
     const bullets = snap.subjects.map((s) => `- **${s.subject_name}**`);
@@ -318,6 +337,13 @@ export function answerWithLocalEngine(question, history = []) {
   if (/\bexams?\b/i.test(q) && !/\b(mark|score|highest|lowest|average)\b/i.test(q)) {
     const bullets = snap.exams.map((e) => `- **${e.exam_name}** (${e.academic_year})`);
     return { databasesUsed: ['academic'], rowCount: snap.exams.length, data: snap.exams, chart: { type: 'none' }, answer: `Scheduled exams:\n\n${bullets.join('\n')}` };
+  }
+  if (/\bclasses\b/i.test(q) && !/\b(student|fee|attendance|mark)\b/i.test(q)) {
+    const bullets = snap.classes.map((c) => {
+      const count = snap.students.filter((s) => s.class_id === c.class_id).length;
+      return `- **${c.class_name}** (${count} students)`;
+    });
+    return { databasesUsed: ['academic'], rowCount: snap.classes.length, data: snap.classes, chart: { type: 'none' }, answer: `There are **${snap.classes.length}** classes:\n\n${bullets.join('\n')}` };
   }
 
   // 6. Multi-criteria / Attendance / Fees / Marks / Students filtering

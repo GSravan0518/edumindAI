@@ -20,7 +20,7 @@ const DB_KEYWORDS = [
   'fee', 'fees', 'payment', 'payments', 'paid', 'pending', 'overdue', 'unpaid', 'due', 'balance', 'discount', 'discounts', 'tuition', 'revenue', 'collection', 'billed',
   'attendance', 'absent', 'present', 'late', 'excused', 'session', 'sessions', 'leave', 'leaves',
   'risk', 'critical', 'alert', 'alerts', 'database', 'databases', 'school',
-  'aarav', 'ananya', 'vivaan', 'diya', 'ishaan', 'saanvi', 'rohan', 'myra', 'aditya', 'kavya', 'arnav', 'kabir', 'meera', 'arjun', 'priya', 'vikram',
+  'aarav', 'ananya', 'vivaan', 'diya', 'ishaan', 'saanvi', 'rohan', 'myra', 'aditya', 'kavya', 'arnav', 'kabir', 'meera', 'devansh', 'riya', 'siddharth', 'tara', 'karan', 'nisha', 'pranav', 'arjun', 'priya', 'vikram', 'sunita', 'karthik', 'neha', 'rahul',
 ];
 
 function isGreeting(question) {

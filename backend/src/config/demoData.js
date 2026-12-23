@@ -35,14 +35,28 @@ const teachers = [
   { teacher_id: 2, teacher_name: 'Prof. Arjun Menon', qualification: 'M.Sc. Physics', email: 'arjun.menon@edumind.edu', contact_number: '+91-9810011002' },
   { teacher_id: 3, teacher_name: 'Ms. Priya Kapoor', qualification: 'M.A. English', email: 'priya.kapoor@edumind.edu', contact_number: '+91-9810011003' },
   { teacher_id: 4, teacher_name: 'Mr. Vikram Joshi', qualification: 'M.Tech. CS', email: 'vikram.joshi@edumind.edu', contact_number: '+91-9810011004' },
+  { teacher_id: 5, teacher_name: 'Dr. Sunita Rao', qualification: 'Ph.D. History', email: 'sunita.rao@edumind.edu', contact_number: '+91-9810011005' },
+  { teacher_id: 6, teacher_name: 'Mr. Karthik Bhat', qualification: 'M.Sc. Chemistry', email: 'karthik.bhat@edumind.edu', contact_number: '+91-9810011006' },
+  { teacher_id: 7, teacher_name: 'Ms. Neha Sharma', qualification: 'M.Sc. Mathematics', email: 'neha.sharma@edumind.edu', contact_number: '+91-9810011007' },
+  { teacher_id: 8, teacher_name: 'Mr. Rahul Deshmukh', qualification: 'M.C.A.', email: 'rahul.d@edumind.edu', contact_number: '+91-9810011008' },
 ];
 
 const teacherSubjects = [
   { teacher_id: 1, subject_id: 1, class_id: 3 },
+  { teacher_id: 1, subject_id: 1, class_id: 5 },
   { teacher_id: 2, subject_id: 2, class_id: 3 },
+  { teacher_id: 2, subject_id: 2, class_id: 4 },
   { teacher_id: 3, subject_id: 3, class_id: 2 },
+  { teacher_id: 3, subject_id: 3, class_id: 3 },
   { teacher_id: 4, subject_id: 4, class_id: 4 },
-  { teacher_id: 3, subject_id: 5, class_id: 1 },
+  { teacher_id: 4, subject_id: 4, class_id: 5 },
+  { teacher_id: 5, subject_id: 5, class_id: 1 },
+  { teacher_id: 5, subject_id: 5, class_id: 2 },
+  { teacher_id: 6, subject_id: 2, class_id: 1 },
+  { teacher_id: 6, subject_id: 2, class_id: 2 },
+  { teacher_id: 7, subject_id: 1, class_id: 1 },
+  { teacher_id: 7, subject_id: 1, class_id: 2 },
+  { teacher_id: 8, subject_id: 4, class_id: 3 },
 ];
 
 const students = [
@@ -58,6 +72,14 @@ const students = [
   { student_id: 10, admission_number: 'ADM-2026-010', student_name: 'Kavya Nair', gender: 'Female', date_of_birth: '2009-06-15', class_id: 5, section_id: 1, parent_name: 'Gopal Nair', contact_number: '+91-9820010010', email: 'kavya.nair@edumind.edu', admission_date: '2022-04-01' },
   { student_id: 11, admission_number: 'ADM-2026-011', student_name: 'Arnav Kulkarni', gender: 'Male', date_of_birth: '2009-10-03', class_id: 5, section_id: 2, parent_name: 'Milind Kulkarni', contact_number: '+91-9820010011', email: 'arnav.k@edumind.edu', admission_date: '2022-04-01' },
   { student_id: 12, admission_number: 'ADM-2026-012', student_name: 'Kabir Patel', gender: 'Male', date_of_birth: '2011-04-27', class_id: 3, section_id: 2, parent_name: 'Nitin Patel', contact_number: '+91-9820010012', email: 'kabir.patel@edumind.edu', admission_date: '2024-04-01' },
+  { student_id: 13, admission_number: 'ADM-2026-013', student_name: 'Meera Menon', gender: 'Female', date_of_birth: '2013-04-12', class_id: 1, section_id: 2, parent_name: 'Suresh Menon', contact_number: '+91-9820010013', email: 'meera.menon@edumind.edu', admission_date: '2025-04-01' },
+  { student_id: 14, admission_number: 'ADM-2026-014', student_name: 'Devansh Joshi', gender: 'Male', date_of_birth: '2013-09-08', class_id: 1, section_id: 1, parent_name: 'Amit Joshi', contact_number: '+91-9820010014', email: 'devansh.j@edumind.edu', admission_date: '2025-04-01' },
+  { student_id: 15, admission_number: 'ADM-2026-015', student_name: 'Riya Malhotra', gender: 'Female', date_of_birth: '2012-03-21', class_id: 2, section_id: 1, parent_name: 'Rohit Malhotra', contact_number: '+91-9820010015', email: 'riya.m@edumind.edu', admission_date: '2024-06-15' },
+  { student_id: 16, admission_number: 'ADM-2026-016', student_name: 'Siddharth Bose', gender: 'Male', date_of_birth: '2012-11-14', class_id: 2, section_id: 2, parent_name: 'Subhash Bose', contact_number: '+91-9820010016', email: 'siddharth.b@edumind.edu', admission_date: '2025-01-10' },
+  { student_id: 17, admission_number: 'ADM-2026-017', student_name: 'Tara Chatterjee', gender: 'Female', date_of_birth: '2010-05-02', class_id: 4, section_id: 1, parent_name: 'Anirban Chatterjee', contact_number: '+91-9820010017', email: 'tara.c@edumind.edu', admission_date: '2023-04-01' },
+  { student_id: 18, admission_number: 'ADM-2026-018', student_name: 'Karan Mehta', gender: 'Male', date_of_birth: '2010-07-19', class_id: 4, section_id: 2, parent_name: 'Vikram Mehta', contact_number: '+91-9820010018', email: 'karan.mehta@edumind.edu', admission_date: '2026-01-05' },
+  { student_id: 19, admission_number: 'ADM-2026-019', student_name: 'Nisha Reddy', gender: 'Female', date_of_birth: '2009-08-25', class_id: 5, section_id: 1, parent_name: 'Prasad Reddy', contact_number: '+91-9820010019', email: 'nisha.reddy@edumind.edu', admission_date: '2022-04-01' },
+  { student_id: 20, admission_number: 'ADM-2026-020', student_name: 'Pranav Hegde', gender: 'Male', date_of_birth: '2009-12-11', class_id: 5, section_id: 2, parent_name: 'Ganesh Hegde', contact_number: '+91-9820010020', email: 'pranav.h@edumind.edu', admission_date: '2026-04-01' },
 ];
 
 const marks = [
@@ -82,6 +104,22 @@ const marks = [
   { mark_id: 19, student_id: 11, exam_id: 1, subject_id: 1, marks_obtained: 72, maximum_marks: 100 },
   { mark_id: 20, student_id: 12, exam_id: 1, subject_id: 1, marks_obtained: 35, maximum_marks: 100 },
   { mark_id: 21, student_id: 12, exam_id: 1, subject_id: 3, marks_obtained: 54, maximum_marks: 100 },
+  { mark_id: 22, student_id: 13, exam_id: 1, subject_id: 1, marks_obtained: 79, maximum_marks: 100 },
+  { mark_id: 23, student_id: 13, exam_id: 1, subject_id: 5, marks_obtained: 88, maximum_marks: 100 },
+  { mark_id: 24, student_id: 14, exam_id: 1, subject_id: 1, marks_obtained: 64, maximum_marks: 100 },
+  { mark_id: 25, student_id: 14, exam_id: 1, subject_id: 2, marks_obtained: 71, maximum_marks: 100 },
+  { mark_id: 26, student_id: 15, exam_id: 1, subject_id: 1, marks_obtained: 90, maximum_marks: 100 },
+  { mark_id: 27, student_id: 15, exam_id: 1, subject_id: 3, marks_obtained: 94, maximum_marks: 100 },
+  { mark_id: 28, student_id: 16, exam_id: 1, subject_id: 2, marks_obtained: 62, maximum_marks: 100 },
+  { mark_id: 29, student_id: 16, exam_id: 1, subject_id: 5, marks_obtained: 70, maximum_marks: 100 },
+  { mark_id: 30, student_id: 17, exam_id: 1, subject_id: 4, marks_obtained: 91, maximum_marks: 100 },
+  { mark_id: 31, student_id: 17, exam_id: 1, subject_id: 2, marks_obtained: 86, maximum_marks: 100 },
+  { mark_id: 32, student_id: 18, exam_id: 1, subject_id: 4, marks_obtained: 74, maximum_marks: 100 },
+  { mark_id: 33, student_id: 18, exam_id: 1, subject_id: 1, marks_obtained: 69, maximum_marks: 100 },
+  { mark_id: 34, student_id: 19, exam_id: 1, subject_id: 1, marks_obtained: 88, maximum_marks: 100 },
+  { mark_id: 35, student_id: 19, exam_id: 1, subject_id: 4, marks_obtained: 92, maximum_marks: 100 },
+  { mark_id: 36, student_id: 20, exam_id: 1, subject_id: 1, marks_obtained: 77, maximum_marks: 100 },
+  { mark_id: 37, student_id: 20, exam_id: 1, subject_id: 2, marks_obtained: 82, maximum_marks: 100 },
 ];
 
 const feeCategories = [
@@ -110,6 +148,14 @@ const studentFees = [
   { fee_id: 10, student_id: 10, fee_structure_id: 5, total_fee: 6000, paid_amount: 6000, due_date: '2026-06-30', payment_status: 'Paid' },
   { fee_id: 11, student_id: 11, fee_structure_id: 5, total_fee: 6000, paid_amount: 6000, due_date: '2026-06-30', payment_status: 'Paid' },
   { fee_id: 12, student_id: 12, fee_structure_id: 3, total_fee: 5200, paid_amount: 1000, due_date: '2026-06-15', payment_status: 'Overdue' },
+  { fee_id: 13, student_id: 13, fee_structure_id: 1, total_fee: 4500, paid_amount: 4500, due_date: '2026-06-30', payment_status: 'Paid' },
+  { fee_id: 14, student_id: 14, fee_structure_id: 1, total_fee: 4500, paid_amount: 2250, due_date: '2026-07-15', payment_status: 'Partial' },
+  { fee_id: 15, student_id: 15, fee_structure_id: 2, total_fee: 4800, paid_amount: 4800, due_date: '2026-06-30', payment_status: 'Paid' },
+  { fee_id: 16, student_id: 16, fee_structure_id: 2, total_fee: 4800, paid_amount: 0, due_date: '2026-07-15', payment_status: 'Pending' },
+  { fee_id: 17, student_id: 17, fee_structure_id: 4, total_fee: 5600, paid_amount: 5600, due_date: '2026-06-30', payment_status: 'Paid' },
+  { fee_id: 18, student_id: 18, fee_structure_id: 4, total_fee: 5600, paid_amount: 2800, due_date: '2026-07-15', payment_status: 'Partial' },
+  { fee_id: 19, student_id: 19, fee_structure_id: 5, total_fee: 6000, paid_amount: 6000, due_date: '2026-06-30', payment_status: 'Paid' },
+  { fee_id: 20, student_id: 20, fee_structure_id: 5, total_fee: 6000, paid_amount: 3000, due_date: '2026-07-15', payment_status: 'Partial' },
 ];
 
 const payments = [
@@ -119,11 +165,20 @@ const payments = [
   { payment_id: 4, fee_id: 5, amount_paid: 2400, payment_method: 'Card', payment_date: '2026-05-18', transaction_reference: 'TXN-900104' },
   { payment_id: 5, fee_id: 10, amount_paid: 6000, payment_method: 'Bank Transfer', payment_date: '2026-05-20', transaction_reference: 'TXN-900105' },
   { payment_id: 6, fee_id: 12, amount_paid: 1000, payment_method: 'Cash', payment_date: '2026-05-21', transaction_reference: 'TXN-900106' },
+  { payment_id: 7, fee_id: 13, amount_paid: 4500, payment_method: 'UPI', payment_date: '2026-05-22', transaction_reference: 'TXN-900107' },
+  { payment_id: 8, fee_id: 14, amount_paid: 2250, payment_method: 'Card', payment_date: '2026-05-23', transaction_reference: 'TXN-900108' },
+  { payment_id: 9, fee_id: 15, amount_paid: 4800, payment_method: 'Bank Transfer', payment_date: '2026-05-24', transaction_reference: 'TXN-900109' },
+  { payment_id: 10, fee_id: 17, amount_paid: 5600, payment_method: 'UPI', payment_date: '2026-05-25', transaction_reference: 'TXN-900110' },
+  { payment_id: 11, fee_id: 18, amount_paid: 2800, payment_method: 'Card', payment_date: '2026-05-26', transaction_reference: 'TXN-900111' },
+  { payment_id: 12, fee_id: 19, amount_paid: 6000, payment_method: 'Bank Transfer', payment_date: '2026-05-27', transaction_reference: 'TXN-900112' },
+  { payment_id: 13, fee_id: 20, amount_paid: 3000, payment_method: 'UPI', payment_date: '2026-05-28', transaction_reference: 'TXN-900113' },
 ];
 
 const discounts = [
   { discount_id: 1, discount_name: 'Merit Scholarship', discount_type: 'Percentage', discount_value: 25, criteria: 'Top 5% academic score' },
   { discount_id: 2, discount_name: 'Sibling Concession', discount_type: 'Fixed', discount_value: 500, criteria: 'Two or more siblings enrolled' },
+  { discount_id: 3, discount_name: 'Sports Excellence', discount_type: 'Percentage', discount_value: 15, criteria: 'State or national level sports representation' },
+  { discount_id: 4, discount_name: 'Staff Ward Benefit', discount_type: 'Percentage', discount_value: 50, criteria: 'Children of full-time school faculty' },
 ];
 
 const attendanceSessions = [
@@ -175,12 +230,23 @@ const studentAttendance = [
   { attendance_id: 23, session_id: 6, student_id: 12, status: 'Absent', remarks: null },
   { attendance_id: 24, session_id: 7, student_id: 12, status: 'Absent', remarks: null },
   { attendance_id: 25, session_id: 8, student_id: 12, status: 'Present', remarks: null },
+  // Students 13-20
+  { attendance_id: 26, session_id: 1, student_id: 13, status: 'Present', remarks: null },
+  { attendance_id: 27, session_id: 1, student_id: 14, status: 'Absent', remarks: 'Dental appointment' },
+  { attendance_id: 28, session_id: 2, student_id: 15, status: 'Present', remarks: null },
+  { attendance_id: 29, session_id: 2, student_id: 16, status: 'Late', remarks: 'Traffic' },
+  { attendance_id: 30, session_id: 4, student_id: 17, status: 'Present', remarks: null },
+  { attendance_id: 31, session_id: 4, student_id: 18, status: 'Present', remarks: null },
+  { attendance_id: 32, session_id: 5, student_id: 19, status: 'Present', remarks: null },
+  { attendance_id: 33, session_id: 5, student_id: 20, status: 'Absent', remarks: null },
 ];
 
 const leaveRequests = [
   { leave_id: 1, applicant_type: 'Student', student_id: 3, teacher_id: null, start_date: '2026-08-10', end_date: '2026-08-12', reason: 'Viral fever', status: 'Pending', created_at: '2026-08-08T09:00:00Z' },
   { leave_id: 2, applicant_type: 'Teacher', student_id: null, teacher_id: 2, start_date: '2026-08-14', end_date: '2026-08-15', reason: 'Academic conference', status: 'Approved', created_at: '2026-08-07T11:30:00Z' },
   { leave_id: 3, applicant_type: 'Student', student_id: 7, teacher_id: null, start_date: '2026-08-18', end_date: '2026-08-19', reason: 'Family function', status: 'Pending', created_at: '2026-08-06T14:15:00Z' },
+  { leave_id: 4, applicant_type: 'Student', student_id: 14, teacher_id: null, start_date: '2026-08-20', end_date: '2026-08-20', reason: 'Dental appointment', status: 'Approved', created_at: '2026-08-05T10:00:00Z' },
+  { leave_id: 5, applicant_type: 'Teacher', student_id: null, teacher_id: 5, start_date: '2026-08-22', end_date: '2026-08-23', reason: 'Personal leave', status: 'Pending', created_at: '2026-08-04T16:45:00Z' },
 ];
 
 const classMap = () => new Map(classes.map((c) => [c.class_id, c.class_name]));
