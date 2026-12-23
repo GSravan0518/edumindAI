@@ -12,7 +12,7 @@ const openaiClient = hasRealOpenAiKey ? new OpenAI({ apiKey: env.OPENAI_API_KEY 
 const GREETING_RE = /^(hi|hello|hey|good\s+(morning|afternoon|evening)|howdy|greetings|thanks|thank\s+you|thx|ok|okay|bye|goodbye)[!.\s?]*$/i;
 
 const DB_KEYWORDS = [
-  'student', 'students', 'pupil', 'admission', 'admitted', 'joined', 'join', 'enroll', 'enrolled', 'parent', 'guardian', 'contact', 'phone', 'mobile', 'email', 'dob', 'birth',
+  'student', 'students', 'pupil', 'admission', 'admitted', 'joined', 'joining', 'join', 'enroll', 'enrolled', 'parent', 'guardian', 'contact', 'phone', 'mobile', 'email', 'dob', 'birth',
   'teacher', 'teachers', 'faculty', 'staff', 'teaches', 'qualification',
   'class', 'classes', 'grade', 'section', 'sections', 'male', 'female', 'boy', 'boys', 'girl', 'girls',
   'subject', 'subjects', 'math', 'mathematics', 'science', 'english', 'history', 'computer',

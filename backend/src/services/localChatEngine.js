@@ -188,17 +188,30 @@ export function answerWithLocalEngine(question, history = []) {
     findEntityInTextOrHistory(q, history, enrichedStudents, 'student_name') ||
     findEntityInTextOrHistory(q, history, enrichedStudents, 'parent_name');
   if (targetStudent) {
-    const dbs = ['academic'];
-    const lines = [];
+    if (/\b(joining|joined|join\s*date|admission\s*date)\b/i.test(q)) {
+      return {
+        databasesUsed: ['academic'],
+        rowCount: 1,
+        data: [{
+          student_name: targetStudent.student_name,
+          admission_number: targetStudent.admission_number,
+          class_name: targetStudent.class_name,
+          section_name: targetStudent.section_name,
+          admission_date: targetStudent.admission_date,
+        }],
+        chart: { type: 'none' },
+        answer: `**${targetStudent.student_name}** (${targetStudent.admission_number}, ${targetStudent.class_name} ${targetStudent.section_name}) joined on **${targetStudent.admission_date}**.`,
+      };
+    }
 
-    if (/\b(parent|father|mother|guardian|contact|phone|mobile|email|admission|joined|dob|birth|gender|section|class|grade)\b/i.test(q)) {
-      lines.push(
+    if (/\b(parent|father|mother|guardian|contact|phone|mobile|email|dob|birth|gender|section|class|grade)\b/i.test(q)) {
+      const lines = [
         `**${targetStudent.student_name}** (${targetStudent.admission_number}) is in **${targetStudent.class_name} ${targetStudent.section_name}**.`,
         `- Parent: **${targetStudent.parent_name}** · Contact: **${targetStudent.contact_number}**`,
-        `- Email: ${targetStudent.email} · Joined: **${targetStudent.admission_date}**`
-      );
+        `- Email: ${targetStudent.email} · Joined: **${targetStudent.admission_date}**`,
+      ];
       return {
-        databasesUsed: dbs,
+        databasesUsed: ['academic'],
         rowCount: 1,
         data: [targetStudent],
         chart: { type: 'none' },
@@ -240,7 +253,7 @@ export function answerWithLocalEngine(question, history = []) {
       };
     }
 
-    if (/\b(attendance|absent|present|session)\b/i.test(q)) {
+    if (/\b(attend[ae]?n?c?e?|attandance|absent|present|session)\b/i.test(q)) {
       return {
         databasesUsed: ['academic', 'attendance'],
         rowCount: 1,
