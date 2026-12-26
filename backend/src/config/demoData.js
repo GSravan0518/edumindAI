@@ -713,6 +713,39 @@ function executeAttendanceDemo(sql, params = []) {
 }
 
 export function getDemoSnapshot() {
+  const teacherAttendance = teachers.map((t) => {
+    const daysRecorded = 30;
+    const perDay = t.teacher_id % 2 === 0 ? 5 : 4;
+    const totalAllotted = daysRecorded * perDay;
+    const missed = (t.teacher_id % 3) * perDay;
+    const totalTaken = totalAllotted - missed;
+    return {
+      teacher_id: t.teacher_id,
+      days_recorded: daysRecorded,
+      days_present: daysRecorded - (t.teacher_id % 3),
+      total_allotted_sessions: totalAllotted,
+      total_sessions_taken: totalTaken,
+      session_completion_pct: Number(((totalTaken / totalAllotted) * 100).toFixed(2)),
+    };
+  });
+
+  const facultySalaries = teachers.flatMap((t) =>
+    ['2026-10', '2026-11', '2026-12'].map((month) => {
+      const net = 4200 + t.teacher_id * 150;
+      const isDue = month === '2026-12' && t.teacher_id % 3 === 0;
+      const isPartial = month === '2026-12' && t.teacher_id % 4 === 0;
+      const paid = isDue ? 0 : isPartial ? Math.round(net * 0.5) : net;
+      return {
+        teacher_id: t.teacher_id,
+        salary_month: month,
+        net_salary: net,
+        paid_amount: paid,
+        salary_due: net - paid,
+        payment_status: isDue ? 'Pending' : isPartial ? 'Partial' : 'Paid',
+      };
+    })
+  );
+
   return {
     classes,
     sections,
@@ -729,6 +762,8 @@ export function getDemoSnapshot() {
     discounts,
     attendanceSessions,
     studentAttendance,
+    teacherAttendance,
+    facultySalaries,
     leaveRequests,
   };
 }

@@ -129,7 +129,7 @@ function findEntityInTextOrHistory(text, history, items, nameKey) {
   const direct = match(q);
   if (direct) return direct;
 
-  if (/\b(he|she|his|her|him|they|their|them|this student|that student|contact|parent|phone|email|fees|marks|attendance)\b/i.test(q)) {
+  if (/\b(he|she|his|her|him|they|their|them|this student|that student|contact|parent|phone|email|fees|marks|attendance|session|sessions|allotted|alloted|taken|salary|salaries|payroll)\b/i.test(q)) {
     for (let i = history.length - 1; i >= 0; i -= 1) {
       const found = match((history[i].content || '').toLowerCase());
       if (found) return found;
@@ -315,19 +315,69 @@ export function answerWithLocalEngine(question, history = []) {
     };
   }
 
-  // 2. Teachers / Faculty
+  // 2. Teachers / Faculty (profile, sessions allotted/taken, or salary)
   const subMap = new Map(snap.subjects.map((s) => [s.subject_id, s.subject_name]));
   const classMap = new Map(snap.classes.map((c) => [c.class_id, c.class_name]));
   const targetTeacher = findEntityInTextOrHistory(q, history, snap.teachers, 'teacher_name');
+  const wantsFacultySessions = /\b(session|sessions|allotted|alloted|taken|workload)\b/i.test(q);
+  const wantsFacultySalary = /\b(salary|salaries|payroll)\b/i.test(q);
+
+  if (wantsFacultySalary) {
+    const tMap = new Map(snap.teachers.map((t) => [t.teacher_id, t]));
+    const onlyDue = /\b(due|dues|pending|unpaid|overdue|partial)\b/i.test(q);
+    const rows = snap.facultySalaries
+      .filter((s) => !targetTeacher || s.teacher_id === targetTeacher.teacher_id)
+      .filter((s) => !onlyDue || s.salary_due > 0)
+      .map((s) => ({
+        ...s,
+        teacher_name: tMap.get(s.teacher_id)?.teacher_name || `Teacher #${s.teacher_id}`,
+        qualification: tMap.get(s.teacher_id)?.qualification || '',
+      }));
+    const bullets = rows.slice(0, 6).map(
+      (r) => `- **${r.teacher_name}** · Month: **${r.salary_month}** · Paid: **$${r.paid_amount.toLocaleString()}** · Due: **$${r.salary_due.toLocaleString()}** (${r.payment_status})`
+    );
+    return {
+      databasesUsed: ['academic', 'finance'],
+      rowCount: rows.length,
+      data: rows,
+      chart: rows.length > 1 ? { type: 'bar', title: 'Faculty Salary Paid vs Due', xKey: 'teacher_name', yKeys: ['paid_amount', 'salary_due'] } : { type: 'none' },
+      answer: rows.length
+        ? `Here ${rows.length === 1 ? 'is' : 'are'} the faculty salary details (${rows.length} ${rows.length === 1 ? 'record' : 'records'}):\n\n${bullets.join('\n')}`
+        : 'No matching faculty salary records found.',
+    };
+  }
+
   if (targetTeacher || /\b(teacher|teachers|faculty|who teaches)\b/i.test(q)) {
+    if (wantsFacultySessions || (/\battendance\b/i.test(q) && (targetTeacher || /\b(teacher|teachers|faculty)\b/i.test(q)))) {
+      const attMap = new Map(snap.teacherAttendance.map((a) => [a.teacher_id, a]));
+      const rows = snap.teachers
+        .filter((t) => !targetTeacher || t.teacher_id === targetTeacher.teacher_id)
+        .map((t) => {
+          const att = attMap.get(t.teacher_id) || { days_recorded: 0, days_present: 0, total_allotted_sessions: 0, total_sessions_taken: 0, session_completion_pct: 0 };
+          return { teacher_id: t.teacher_id, teacher_name: t.teacher_name, qualification: t.qualification, ...att };
+        });
+      const bullets = rows.slice(0, 6).map(
+        (r) => `- **${r.teacher_name}** (${r.qualification}) · Allotted: **${r.total_allotted_sessions}** · Taken: **${r.total_sessions_taken}** (${r.session_completion_pct}%)`
+      );
+      return {
+        databasesUsed: ['academic', 'attendance'],
+        rowCount: rows.length,
+        data: rows,
+        chart: rows.length > 1 ? { type: 'bar', title: 'Faculty Sessions: Taken vs Allotted', xKey: 'teacher_name', yKeys: ['total_sessions_taken', 'total_allotted_sessions'] } : { type: 'none' },
+        answer: rows.length === 1
+          ? `**${rows[0].teacher_name}** has **${rows[0].total_allotted_sessions}** allotted sessions and has taken **${rows[0].total_sessions_taken}** sessions (**${rows[0].session_completion_pct}%** completion across ${rows[0].days_recorded} days).`
+          : `Here are the faculty session details (${rows.length} teachers):\n\n${bullets.join('\n')}`,
+      };
+    }
+
     const teacherRows = snap.teachers
       .filter((t) => !targetTeacher || t.teacher_id === targetTeacher.teacher_id)
       .map((t) => {
         const assigned = snap.teacherSubjects.filter((ts) => ts.teacher_id === t.teacher_id);
         return {
           ...t,
-          subjects: assigned.map((a) => subMap.get(a.subject_id)).filter(Boolean).join(', '),
-          classes: assigned.map((a) => classMap.get(a.class_id)).filter(Boolean).join(', '),
+          subjects: [...new Set(assigned.map((a) => subMap.get(a.subject_id)).filter(Boolean))].join(', '),
+          classes: [...new Set(assigned.map((a) => classMap.get(a.class_id)).filter(Boolean))].join(', '),
         };
       })
       .filter((t) => !subject || t.subjects.toLowerCase().includes(subject.subject_name.toLowerCase()))
