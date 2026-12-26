@@ -1,6 +1,6 @@
 import OpenAI from 'openai';
 import { env } from '../config/env.js';
-import { isDemoMode } from '../config/databases.js';
+import { executeQuery, isDemoMode } from '../config/databases.js';
 import { getSchemaPromptText } from './schemaRegistry.js';
 import { executeQueryPlan } from './queryOrchestrator.js';
 import { answerWithLocalEngine, hasMatchingRecordInDatabase } from './localChatEngine.js';
@@ -17,8 +17,9 @@ const DB_KEYWORDS = [
   'class', 'classes', 'grade', 'section', 'sections', 'male', 'female', 'boy', 'boys', 'girl', 'girls',
   'subject', 'subjects', 'math', 'mathematics', 'science', 'english', 'history', 'computer',
   'exam', 'exams', 'mark', 'marks', 'score', 'scores', 'scored', 'average', 'top', 'lowest', 'highest', 'best', 'worst',
-  'fee', 'fees', 'payment', 'payments', 'paid', 'pending', 'overdue', 'unpaid', 'due', 'balance', 'discount', 'discounts', 'tuition', 'revenue', 'collection', 'billed',
-  'attendance', 'absent', 'present', 'late', 'excused', 'session', 'sessions', 'leave', 'leaves',
+  'fee', 'fees', 'payment', 'payments', 'paid', 'pending', 'overdue', 'unpaid', 'due', 'dues', 'balance', 'discount', 'discounts', 'tuition', 'revenue', 'collection', 'billed',
+  'salary', 'salaries', 'payroll', 'allotted', 'alloted', 'taken',
+  'attendance', 'absent', 'abesent', 'present', 'late', 'excused', 'session', 'sessions', 'leave', 'leaves',
   'risk', 'critical', 'alert', 'alerts', 'database', 'databases', 'school',
   'aarav', 'ananya', 'vivaan', 'diya', 'ishaan', 'saanvi', 'rohan', 'myra', 'aditya', 'kavya', 'arnav', 'kabir', 'meera', 'devansh', 'riya', 'siddharth', 'tara', 'karan', 'nisha', 'pranav', 'arjun', 'priya', 'vikram', 'sunita', 'karthik', 'neha', 'rahul',
 ];
@@ -27,10 +28,13 @@ function isGreeting(question) {
   return GREETING_RE.test(question.trim());
 }
 
-function isDatabaseRelatedQuestion(question, history = []) {
+const OUT_OF_SCOPE_MESSAGE = "Sorry, I can't have access for that data.";
+
+async function isDatabaseRelatedQuestion(question, history = []) {
   const q = question.toLowerCase();
   if (DB_KEYWORDS.some((kw) => q.includes(kw))) return true;
   if (isDemoMode('academic') && hasMatchingRecordInDatabase(q)) return true;
+  if (await resolveTargetPerson(question, history)) return true;
 
   // Allow short conversational follow-ups if the previous turn was a database query
   const isFollowUp = /\b(them|those|these|their|they|he|she|his|her|more|details|list|show|filter|sort|who)\b/i.test(q);
@@ -86,6 +90,23 @@ const MONTHS = {
   december: '12', dec: '12',
 };
 
+const WEEKDAYS = {
+  sunday: 0, sun: 0,
+  monday: 1, mon: 1,
+  tuesday: 2, tue: 2, tues: 2,
+  wednesday: 3, wed: 3,
+  thursday: 4, thu: 4, thurs: 4,
+  friday: 5, fri: 5,
+  saturday: 6, sat: 6,
+};
+
+function formatLocalIsoDate(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 function extractIsoDate(question) {
   const iso = question.match(/\b(\d{4}-\d{2}-\d{2})\b/);
   if (iso) return iso[1];
@@ -101,6 +122,25 @@ function extractIsoDate(question) {
   if (dmy && MONTHS[dmy[2].toLowerCase()]) {
     return `${dmy[3]}-${MONTHS[dmy[2].toLowerCase()]}-${dmy[1].padStart(2, '0')}`;
   }
+
+  const now = new Date();
+  if (/\btoday\b/i.test(question)) {
+    return formatLocalIsoDate(now);
+  }
+  if (/\byesterday\b/i.test(question)) {
+    const d = new Date(now);
+    d.setDate(d.getDate() - 1);
+    return formatLocalIsoDate(d);
+  }
+
+  const wdMatch = question.match(/\b(?:last\s+)?(sunday|sun|monday|mon|tuesday|tue|tues|wednesday|wed|thursday|thu|thurs|friday|fri|saturday|sat)\b/i);
+  if (wdMatch) {
+    const targetDay = WEEKDAYS[wdMatch[1].toLowerCase()];
+    const diff = (now.getDay() - targetDay + 7) % 7 || 7;
+    const d = new Date(now);
+    d.setDate(d.getDate() - diff);
+    return formatLocalIsoDate(d);
+  }
   return null;
 }
 
@@ -112,22 +152,147 @@ function extractGradeNumber(question) {
   return null;
 }
 
-const STUDENT_NAMES = [
-  'aarav', 'ananya', 'vivaan', 'diya', 'ishaan', 'saanvi',
-  'rohan', 'myra', 'aditya', 'kavya', 'arnav', 'kabir',
+const SUBJECT_KEYWORDS = [
+  ['computer science', 'Computer Science'],
+  ['mathematics', 'Mathematics'],
+  ['math', 'Mathematics'],
+  ['physics', 'Physics'],
+  ['chemistry', 'Chemistry'],
+  ['english', 'English'],
+  ['history', 'History'],
 ];
 
-function extractStudentName(question, history = []) {
+function extractSubjectName(question) {
   const q = question.toLowerCase();
-  const direct = STUDENT_NAMES.find((n) => q.includes(n));
+  const match = SUBJECT_KEYWORDS.find(([kw]) => new RegExp(`\\b${kw}\\b`, 'i').test(q));
+  return match ? match[1] : null;
+}
+
+let cachedStudents = { at: 0, rows: [] };
+let cachedTeachers = { at: 0, rows: [] };
+
+async function getAllStudentNames() {
+  const now = Date.now();
+  if (now - cachedStudents.at < 60_000 && cachedStudents.rows.length) {
+    return cachedStudents.rows;
+  }
+  try {
+    const rows = await executeQuery('academic', 'SELECT student_id, student_name FROM students ORDER BY student_id ASC');
+    cachedStudents = { at: now, rows };
+    return rows;
+  } catch {
+    return [];
+  }
+}
+
+async function getAllTeacherNames() {
+  const now = Date.now();
+  if (now - cachedTeachers.at < 60_000 && cachedTeachers.rows.length) {
+    return cachedTeachers.rows;
+  }
+  try {
+    const rows = await executeQuery('academic', 'SELECT teacher_id, teacher_name FROM teachers ORDER BY teacher_id ASC');
+    cachedTeachers = { at: now, rows };
+    return rows;
+  } catch {
+    return [];
+  }
+}
+
+function levenshtein(a, b) {
+  const m = a.length;
+  const n = b.length;
+  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = 0; i <= m; i++) dp[i][0] = i;
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      dp[i][j] = a[i - 1] === b[j - 1]
+        ? dp[i - 1][j - 1]
+        : 1 + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1]);
+    }
+  }
+  return dp[m][n];
+}
+
+const STOP_WORDS = new Set([
+  'admission', 'number', 'no', 'id', 'of', 'for', 'about', 'what', 'is', 'the', 'a', 'an',
+  'find', 'show', 'get', 'tell', 'me', 'give', 'student', 'students', 'teacher', 'teachers',
+  'fees', 'fee', 'status', 'balance', 'pending', 'marks', 'mark', 'score', 'scores', 'exam',
+  'attendance', 'absent', 'details', 'detail', 'profile', 'parent', 'contact', 'phone',
+  'email', 'grade', 'class', 'who', 'has', 'have', 'with', 'in', 'on', 'from', 'to', 'how',
+  'much', 'many', 'list', 'dr', 'mr', 'mrs', 'ms', 'prof',
+]);
+
+function scorePersonMatch(tokens, fullName) {
+  const nameParts = fullName
+    .toLowerCase()
+    .replace(/\b(dr|mr|mrs|ms|prof)\.?\b/g, '')
+    .replace(/[^a-z\s]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+
+  let score = 0;
+  for (const tok of tokens) {
+    for (const part of nameParts) {
+      if (part === tok) {
+        score += 2.0;
+      } else {
+        const dist = levenshtein(tok, part);
+        const maxLen = Math.max(tok.length, part.length);
+        const sim = 1 - dist / maxLen;
+        if (sim >= 0.65) score += sim;
+      }
+    }
+  }
+  return score;
+}
+
+async function resolveTargetPerson(question, history = []) {
+  const [students, teachers] = await Promise.all([getAllStudentNames(), getAllTeacherNames()]);
+
+  const findInText = (text) => {
+    const clean = text.toLowerCase().replace(/[^a-z\s]/g, ' ');
+    const tokens = clean.split(/\s+/).filter((t) => t.length >= 3 && !STOP_WORDS.has(t));
+    if (!tokens.length) return null;
+
+    let bestTeacher = null;
+    let bestTeacherScore = 0;
+    for (const t of teachers) {
+      const s = scorePersonMatch(tokens, t.teacher_name);
+      if (s > bestTeacherScore) {
+        bestTeacherScore = s;
+        bestTeacher = t;
+      }
+    }
+
+    let bestStudent = null;
+    let bestStudentScore = 0;
+    for (const st of students) {
+      const s = scorePersonMatch(tokens, st.student_name);
+      if (s > bestStudentScore) {
+        bestStudentScore = s;
+        bestStudent = st;
+      }
+    }
+
+    const threshold = tokens.length >= 2 ? 1.3 : 0.85;
+    if (bestTeacherScore >= threshold && bestTeacherScore >= bestStudentScore) {
+      return { type: 'teacher', record: bestTeacher };
+    }
+    if (bestStudentScore >= threshold) {
+      return { type: 'student', record: bestStudent };
+    }
+    return null;
+  };
+
+  const direct = findInText(question);
   if (direct) return direct;
 
-  // Check recent conversation history for follow-ups like "what about his fees?"
-  const isFollowUp = /\b(his|her|their|he|she|they|him|them|more|details|fees|marks|attendance)\b/i.test(q);
+  const isFollowUp = /\b(his|her|their|he|she|they|him|them|more|details|fees|marks|attendance)\b/i.test(question);
   if (isFollowUp) {
     for (let i = history.length - 1; i >= 0; i -= 1) {
-      const content = (history[i].content || '').toLowerCase();
-      const prev = STUDENT_NAMES.find((n) => content.includes(n));
+      const prev = findInText(history[i].content || '');
       if (prev) return prev;
     }
   }
@@ -138,11 +303,78 @@ function extractStudentName(question, history = []) {
  * Deterministic fallback planner when OPENAI_API_KEY is not configured,
  * supporting core single-DB and cross-DB school queries out of the box.
  */
-function buildFallbackPlan(question, history = []) {
+async function buildFallbackPlan(question, history = []) {
   const q = question.toLowerCase();
-  const targetStudent = extractStudentName(question, history);
+  const targetPerson = await resolveTargetPerson(question, history);
 
-  // 0. Specific student lookup (full profile or marks/fees/attendance)
+  // 0a. Specific teacher lookup (profile, salary, or attendance/sessions)
+  if (targetPerson?.type === 'teacher') {
+    const t = targetPerson.record;
+    if (q.includes('salary') || q.includes('payroll') || q.includes('pay')) {
+      return {
+        databasesUsed: ['finance', 'academic'],
+        joinKey: 'teacher_id',
+        joinType: 'inner',
+        queries: [
+          {
+            db: 'finance',
+            purpose: `Fetch salary payments and dues for ${t.teacher_name}`,
+            sql: `SELECT teacher_id, salary_month, net_salary, paid_amount, (net_salary - paid_amount) AS salary_due, payment_status, payment_date FROM faculty_salaries WHERE teacher_id = ${t.teacher_id} ORDER BY salary_month DESC`,
+          },
+          {
+            db: 'academic',
+            purpose: `Fetch teacher profile for ${t.teacher_name}`,
+            sql: `SELECT teacher_id, teacher_name, qualification FROM teachers WHERE teacher_id = ${t.teacher_id}`,
+          },
+        ],
+        chartSuggestion: {
+          type: 'bar',
+          title: `Monthly Salary — ${t.teacher_name}`,
+          xKey: 'salary_month',
+          yKeys: ['paid_amount', 'salary_due'],
+        },
+      };
+    }
+
+    if (q.includes('attendance') || q.includes('session') || q.includes('taken') || q.includes('allot')) {
+      return {
+        databasesUsed: ['academic', 'attendance'],
+        joinKey: 'teacher_id',
+        joinType: 'inner',
+        queries: [
+          {
+            db: 'academic',
+            purpose: `Fetch teacher profile for ${t.teacher_name}`,
+            sql: `SELECT teacher_id, teacher_name, qualification FROM teachers WHERE teacher_id = ${t.teacher_id}`,
+          },
+          {
+            db: 'attendance',
+            purpose: `Fetch attendance and sessions for ${t.teacher_name}`,
+            sql: `SELECT teacher_id, COUNT(*) AS days_recorded, SUM(sessions_allotted) AS total_allotted_sessions, SUM(sessions_taken) AS total_sessions_taken, ROUND((SUM(sessions_taken)::numeric / NULLIF(SUM(sessions_allotted), 0)) * 100, 2) AS session_completion_pct FROM teacher_attendance WHERE teacher_id = ${t.teacher_id} GROUP BY teacher_id`,
+          },
+        ],
+        chartSuggestion: { type: 'none' },
+      };
+    }
+
+    return {
+      databasesUsed: ['academic'],
+      joinKey: null,
+      joinType: 'inner',
+      queries: [
+        {
+          db: 'academic',
+          purpose: `Fetch profile and subjects taught by ${t.teacher_name}`,
+          sql: `SELECT t.teacher_id, t.teacher_name, t.qualification, t.email, t.phone, COALESCE(STRING_AGG(DISTINCT sub.subject_name, ', '), '') AS subject_name, COALESCE(STRING_AGG(DISTINCT c.class_name, ', '), '') AS classes_taught FROM teachers t LEFT JOIN teacher_subjects ts ON t.teacher_id = ts.teacher_id LEFT JOIN subjects sub ON ts.subject_id = sub.subject_id LEFT JOIN classes c ON ts.class_id = c.class_id WHERE t.teacher_id = ${t.teacher_id} GROUP BY t.teacher_id, t.teacher_name, t.qualification, t.email, t.phone`,
+        },
+      ],
+      chartSuggestion: { type: 'none' },
+    };
+  }
+
+  const targetStudent = targetPerson?.type === 'student' ? targetPerson.record : null;
+
+  // 0b. Specific student lookup (full profile or marks/fees/attendance)
   if (targetStudent) {
     if (q.includes('mark') || q.includes('score') || q.includes('exam') || q.includes('subject')) {
       return {
@@ -152,13 +384,13 @@ function buildFallbackPlan(question, history = []) {
         queries: [
           {
             db: 'academic',
-            purpose: `Fetch exam marks for ${targetStudent}`,
-            sql: `SELECT s.student_id, s.student_name, c.class_name, sub.subject_name, e.exam_name, m.marks_obtained, m.maximum_marks FROM marks m JOIN students s ON m.student_id = s.student_id JOIN classes c ON s.class_id = c.class_id JOIN subjects sub ON m.subject_id = sub.subject_id JOIN exams e ON m.exam_id = e.exam_id WHERE s.student_name ILIKE '%${targetStudent}%' ORDER BY sub.subject_id ASC`,
+            purpose: `Fetch exam marks for ${targetStudent.student_name}`,
+            sql: `SELECT s.student_id, s.student_name, c.class_name, sub.subject_name, e.exam_name, m.marks_obtained, m.maximum_marks FROM marks m JOIN students s ON m.student_id = s.student_id JOIN classes c ON s.class_id = c.class_id JOIN subjects sub ON m.subject_id = sub.subject_id JOIN exams e ON m.exam_id = e.exam_id WHERE s.student_id = ${targetStudent.student_id} ORDER BY e.exam_id ASC, sub.subject_id ASC`,
           },
         ],
         chartSuggestion: {
           type: 'bar',
-          title: 'Subject Marks',
+          title: `Subject Marks — ${targetStudent.student_name}`,
           xKey: 'subject_name',
           yKeys: ['marks_obtained'],
         },
@@ -172,18 +404,18 @@ function buildFallbackPlan(question, history = []) {
       queries: [
         {
           db: 'academic',
-          purpose: `Fetch academic profile for ${targetStudent}`,
-          sql: `SELECT s.student_id, s.admission_number, s.student_name, c.class_name, sec.section_name, s.parent_name, s.contact_number FROM students s JOIN classes c ON s.class_id = c.class_id JOIN sections sec ON s.section_id = sec.section_id WHERE s.student_name ILIKE '%${targetStudent}%'`,
+          purpose: `Fetch academic profile for ${targetStudent.student_name}`,
+          sql: `SELECT s.student_id, s.admission_number, s.student_name, c.class_name, sec.section_name, s.parent_name, s.contact_number, s.email, s.admission_date FROM students s JOIN classes c ON s.class_id = c.class_id JOIN sections sec ON s.section_id = sec.section_id WHERE s.student_id = ${targetStudent.student_id}`,
         },
         {
           db: 'finance',
           purpose: 'Fetch fee balance and payment status',
-          sql: 'SELECT student_id, total_fee, paid_amount, (total_fee - paid_amount) AS balance_due, payment_status, due_date FROM student_fees',
+          sql: `SELECT student_id, SUM(total_fee) AS total_fee, SUM(paid_amount) AS paid_amount, SUM(total_fee - paid_amount) AS balance_due, MAX(payment_status) AS payment_status FROM student_fees WHERE student_id = ${targetStudent.student_id} GROUP BY student_id`,
         },
         {
           db: 'attendance',
           purpose: 'Fetch attendance percentage',
-          sql: `SELECT student_id, COUNT(*) AS total_sessions, SUM(CASE WHEN status = 'Present' THEN 1 ELSE 0 END) AS present_sessions, ROUND((SUM(CASE WHEN status = 'Present' THEN 1 ELSE 0 END)::numeric / NULLIF(COUNT(*), 0)) * 100, 2) AS attendance_percentage FROM student_attendance GROUP BY student_id`,
+          sql: `SELECT student_id, COUNT(*) AS total_sessions, SUM(CASE WHEN status = 'Present' THEN 1 ELSE 0 END) AS present_sessions, ROUND((SUM(CASE WHEN status = 'Present' THEN 1 ELSE 0 END)::numeric / NULLIF(COUNT(*), 0)) * 100, 2) AS attendance_percentage FROM student_attendance WHERE student_id = ${targetStudent.student_id} GROUP BY student_id`,
         },
       ],
       chartSuggestion: { type: 'none' },
@@ -203,8 +435,8 @@ function buildFallbackPlan(question, history = []) {
       queries: [
         {
           db: 'academic',
-          purpose: `Find students scoring below ${mathThreshold} in Mathematics`,
-          sql: `SELECT s.student_id, s.admission_number, s.student_name, c.class_name, sec.section_name, sub.subject_name, m.marks_obtained, m.maximum_marks FROM students s JOIN classes c ON s.class_id = c.class_id JOIN sections sec ON s.section_id = sec.section_id JOIN marks m ON s.student_id = m.student_id JOIN subjects sub ON m.subject_id = sub.subject_id WHERE sub.subject_name ILIKE '%Math%' AND m.marks_obtained < ${Number(mathThreshold)}`,
+          purpose: `Find students averaging below ${mathThreshold} in Mathematics`,
+          sql: `SELECT s.student_id, s.admission_number, s.student_name, c.class_name, sec.section_name, sub.subject_name, ROUND(AVG(m.marks_obtained)::numeric, 2) AS marks_obtained, m.maximum_marks FROM students s JOIN classes c ON s.class_id = c.class_id JOIN sections sec ON s.section_id = sec.section_id JOIN marks m ON s.student_id = m.student_id JOIN subjects sub ON m.subject_id = sub.subject_id WHERE sub.subject_name ILIKE '%Math%' GROUP BY s.student_id, s.admission_number, s.student_name, c.class_name, sec.section_name, sub.subject_name, m.maximum_marks HAVING AVG(m.marks_obtained) < ${Number(mathThreshold)}`,
         },
         {
           db: 'finance',
@@ -249,6 +481,76 @@ function buildFallbackPlan(question, history = []) {
         title: 'Fee Collection vs Pending Amount by Class',
         xKey: 'class_name',
         yKeys: ['collected_amount', 'pending_amount'],
+      },
+    };
+  }
+
+  // 2b. Faculty salary payments & dues
+  if (q.includes('salary') || q.includes('salaries') || q.includes('payroll')) {
+    const onlyDue = q.includes('due') || q.includes('pending') || q.includes('unpaid') || q.includes('overdue');
+    const monthMatch = q.match(/\b(202\d-\d{2})\b/);
+    const decMatch = q.includes('december') || q.includes('dec') ? '2026-12' : null;
+    const novMatch = q.includes('november') || q.includes('nov') ? '2026-11' : null;
+    const targetMonth = monthMatch?.[1] || decMatch || novMatch;
+
+    const conditions = [];
+    if (onlyDue) conditions.push(`payment_status IN ('Pending', 'Partial', 'Overdue')`);
+    if (targetMonth) conditions.push(`salary_month = '${targetMonth}'`);
+    const whereSql = conditions.length ? `WHERE ${conditions.join(' AND ')} ` : '';
+
+    return {
+      databasesUsed: ['finance', 'academic'],
+      joinKey: 'teacher_id',
+      joinType: 'inner',
+      queries: [
+        {
+          db: 'finance',
+          purpose: onlyDue ? 'Fetch faculty salary dues and pending payments' : 'Fetch faculty salary payments and dues',
+          sql: `SELECT teacher_id, salary_month, net_salary, paid_amount, (net_salary - paid_amount) AS salary_due, payment_status, payment_date FROM faculty_salaries ${whereSql}ORDER BY salary_due DESC, salary_month DESC`,
+        },
+        {
+          db: 'academic',
+          purpose: 'Fetch faculty names and qualifications',
+          sql: 'SELECT teacher_id, teacher_name, qualification FROM teachers ORDER BY teacher_id ASC',
+        },
+      ],
+      chartSuggestion: {
+        type: 'bar',
+        title: onlyDue ? 'Faculty Salary Dues' : 'Faculty Salary Paid vs Due',
+        xKey: 'teacher_name',
+        yKeys: ['paid_amount', 'salary_due'],
+      },
+    };
+  }
+
+  // 2c. Faculty / teacher attendance & sessions (taken vs allotted)
+  if (
+    (q.includes('teacher') || q.includes('faculty') || q.includes('staff')) &&
+    (q.includes('attendance') || q.includes('session') || q.includes('taken') || q.includes('allot') || q.includes('absent'))
+  ) {
+    const isoDate = extractIsoDate(q);
+    const dateFilter = isoDate ? `WHERE attendance_date = '${isoDate}' ` : '';
+    return {
+      databasesUsed: ['academic', 'attendance'],
+      joinKey: 'teacher_id',
+      joinType: 'inner',
+      queries: [
+        {
+          db: 'academic',
+          purpose: 'Fetch faculty names and qualifications',
+          sql: 'SELECT teacher_id, teacher_name, qualification FROM teachers ORDER BY teacher_id ASC',
+        },
+        {
+          db: 'attendance',
+          purpose: isoDate ? `Fetch faculty attendance and sessions on ${isoDate}` : 'Aggregate faculty attendance and sessions taken vs allotted',
+          sql: `SELECT teacher_id, COUNT(*) AS days_recorded, SUM(CASE WHEN status = 'Present' THEN 1 ELSE 0 END) AS days_present, SUM(sessions_allotted) AS total_allotted_sessions, SUM(sessions_taken) AS total_sessions_taken, ROUND((SUM(sessions_taken)::numeric / NULLIF(SUM(sessions_allotted), 0)) * 100, 2) AS session_completion_pct FROM teacher_attendance ${dateFilter}GROUP BY teacher_id ORDER BY session_completion_pct ASC`,
+        },
+      ],
+      chartSuggestion: {
+        type: 'bar',
+        title: 'Faculty Sessions: Taken vs Allotted',
+        xKey: 'teacher_name',
+        yKeys: ['total_sessions_taken', 'total_allotted_sessions'],
       },
     };
   }
@@ -306,6 +608,41 @@ function buildFallbackPlan(question, history = []) {
     };
   }
 
+  // 4b. Absent students (with optional date or grade filter)
+  if (/\b(absent|abesent|absnt|absence|absences)\b/i.test(q)) {
+    const isoDate = extractIsoDate(q);
+    const gradeNumber = extractGradeNumber(q);
+    const gradeWhere = gradeNumber ? ` WHERE c.class_name ILIKE '%Grade ${gradeNumber}%'` : '';
+
+    const attendanceSql = isoDate
+      ? `SELECT sa.student_id, COUNT(*) AS absent_sessions, STRING_AGG(COALESCE(sa.remarks, 'Absent'), ', ') AS remarks FROM student_attendance sa JOIN attendance_sessions s ON sa.session_id = s.session_id WHERE sa.status = 'Absent' AND s.attendance_date = '${isoDate}' GROUP BY sa.student_id ORDER BY absent_sessions DESC`
+      : `SELECT sa.student_id, SUM(CASE WHEN sa.status = 'Absent' THEN 1 ELSE 0 END) AS absent_sessions, COUNT(*) AS total_sessions, ROUND((SUM(CASE WHEN sa.status = 'Present' THEN 1 ELSE 0 END)::numeric / NULLIF(COUNT(*), 0)) * 100, 2) AS attendance_percentage FROM student_attendance sa GROUP BY sa.student_id HAVING SUM(CASE WHEN sa.status = 'Absent' THEN 1 ELSE 0 END) > 0 ORDER BY absent_sessions DESC, attendance_percentage ASC`;
+
+    return {
+      databasesUsed: ['academic', 'attendance'],
+      joinKey: 'student_id',
+      joinType: 'inner',
+      queries: [
+        {
+          db: 'academic',
+          purpose: gradeNumber ? `Fetch Grade ${gradeNumber} student names and classes` : 'Fetch student names and classes',
+          sql: `SELECT s.student_id, s.admission_number, s.student_name, c.class_name, sec.section_name FROM students s JOIN classes c ON s.class_id = c.class_id JOIN sections sec ON s.section_id = sec.section_id${gradeWhere}`,
+        },
+        {
+          db: 'attendance',
+          purpose: isoDate ? `Find students absent on ${isoDate}` : 'Find students with recorded absences',
+          sql: attendanceSql,
+        },
+      ],
+      chartSuggestion: {
+        type: 'bar',
+        title: isoDate ? `Students Absent on ${isoDate}` : 'Absent Sessions by Student',
+        xKey: 'student_name',
+        yKeys: ['absent_sessions'],
+      },
+    };
+  }
+
   // 5. Attendance below threshold or general attendance
   if (q.includes('attendance')) {
     const thresholdMatch = q.match(/(?:below|under|less than|<)\s*(\d+)/);
@@ -344,8 +681,15 @@ function buildFallbackPlan(question, history = []) {
     };
   }
 
-  // 6. Teachers & assigned subjects
-  if (q.includes('teacher') || q.includes('faculty')) {
+  // 6. Teachers & assigned subjects (with optional subject & grade filter)
+  if (q.includes('teacher') || q.includes('faculty') || q.includes('teaches')) {
+    const subject = extractSubjectName(q);
+    const gradeNumber = extractGradeNumber(q);
+    const conditions = [];
+    if (subject) conditions.push(`sub.subject_name ILIKE '%${subject}%'`);
+    if (gradeNumber) conditions.push(`c.class_name ILIKE '%Grade ${gradeNumber}%'`);
+    const whereSql = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
+
     return {
       databasesUsed: ['academic'],
       joinKey: null,
@@ -353,8 +697,10 @@ function buildFallbackPlan(question, history = []) {
       queries: [
         {
           db: 'academic',
-          purpose: 'Fetch teachers and their assigned subjects and classes',
-          sql: 'SELECT t.teacher_id, t.teacher_name, t.qualification, sub.subject_name, c.class_name FROM teachers t LEFT JOIN teacher_subjects ts ON t.teacher_id = ts.teacher_id LEFT JOIN subjects sub ON ts.subject_id = sub.subject_id LEFT JOIN classes c ON ts.class_id = c.class_id ORDER BY t.teacher_id ASC',
+          purpose: subject
+            ? `Find teachers who teach ${subject}`
+            : 'Fetch teachers and their assigned subjects and classes',
+          sql: `SELECT t.teacher_id, t.teacher_name, t.qualification, sub.subject_name, COALESCE(STRING_AGG(DISTINCT c.class_name, ', '), '') AS classes_taught FROM teachers t LEFT JOIN teacher_subjects ts ON t.teacher_id = ts.teacher_id LEFT JOIN subjects sub ON ts.subject_id = sub.subject_id LEFT JOIN classes c ON ts.class_id = c.class_id${whereSql} GROUP BY t.teacher_id, t.teacher_name, t.qualification, sub.subject_name ORDER BY t.teacher_id ASC`,
         },
       ],
       chartSuggestion: { type: 'none' },
@@ -435,7 +781,7 @@ function buildFallbackPlan(question, history = []) {
 
 async function generatePlan(question, history = []) {
   if (!openaiClient) {
-    return { plan: buildFallbackPlan(question, history), mode: 'local-fallback' };
+    return { plan: await buildFallbackPlan(question, history), mode: 'local-fallback' };
   }
 
   try {
@@ -457,7 +803,7 @@ async function generatePlan(question, history = []) {
     return { plan: JSON.parse(raw), mode: 'openai' };
   } catch (err) {
     console.warn('[EduMind AI] OpenAI call failed, falling back to local planner:', err.message);
-    return { plan: buildFallbackPlan(question, history), mode: 'local-fallback' };
+    return { plan: await buildFallbackPlan(question, history), mode: 'local-fallback' };
   }
 }
 
@@ -466,11 +812,14 @@ function formatRowBullet(r) {
   const label = r.student_name || r.teacher_name || r.class_name || r.discount_name || (r.leave_id ? `Leave #${r.leave_id}` : null);
   if (label) parts.push(`**${label}**`);
   if (r.class_name && r.student_name) parts.push(`(${r.class_name}${r.section_name ? ` ${r.section_name}` : ''})`);
+  if (r.admission_number) parts.push(`· Admission #: **${r.admission_number}**`);
   if (r.subject_name) parts.push(`· ${r.subject_name}`);
   if (r.marks_obtained !== undefined) parts.push(`· Score: **${r.marks_obtained}/${r.maximum_marks ?? 100}**`);
   if (r.average_marks !== undefined) parts.push(`· Avg Marks: **${r.average_marks}**`);
   if (r.attendance_percentage !== undefined) parts.push(`· Attendance: **${r.attendance_percentage}%**`);
-  if (r.payment_status) parts.push(`· Fee Status: **${r.payment_status}**`);
+  if (r.payment_status && r.salary_month === undefined) parts.push(`· Fee Status: **${r.payment_status}**`);
+  if (r.salary_month) parts.push(`· Month: **${r.salary_month}** · Paid: **$${Number(r.paid_amount || 0).toLocaleString()}** · Due: **$${Number(r.salary_due || 0).toLocaleString()}** (${r.payment_status})`);
+  if (r.total_sessions_taken !== undefined) parts.push(`· Sessions: **${r.total_sessions_taken}/${r.total_allotted_sessions}** (${r.session_completion_pct}%)`);
   if (r.balance_due !== undefined) parts.push(`(Balance Due: **$${Number(r.balance_due).toLocaleString()}**)`);
   if (r.collected_amount !== undefined) parts.push(`· Collected: **$${Number(r.collected_amount).toLocaleString()}**, Pending: **$${Number(r.pending_amount || 0).toLocaleString()}**`);
   if (r.qualification) parts.push(`· ${r.qualification}`);
@@ -543,7 +892,7 @@ export async function processNaturalLanguageQuery(question, onProgress = () => {
     };
   }
 
-  if (!isDatabaseRelatedQuestion(question, history)) {
+  if (!(await isDatabaseRelatedQuestion(question, history))) {
     return {
       question,
       mode: 'restricted',
@@ -554,7 +903,7 @@ export async function processNaturalLanguageQuery(question, onProgress = () => {
       rowCount: 0,
       data: [],
       chart: { type: 'none' },
-      answer: "Sorry, I don't have information on that. I can only answer questions from the school records.",
+      answer: OUT_OF_SCOPE_MESSAGE,
     };
   }
 
@@ -590,7 +939,7 @@ export async function processNaturalLanguageQuery(question, onProgress = () => {
       rowCount: 0,
       data: [],
       chart: { type: 'none' },
-      answer: "Sorry, I don't have information on that. I can only answer questions from the school records.",
+      answer: OUT_OF_SCOPE_MESSAGE,
     };
   }
 

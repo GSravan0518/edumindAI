@@ -16,6 +16,7 @@ import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import DataTable from '../components/DataTable';
 import DynamicChart from '../components/DynamicChart';
+import ChatbotAvatar from '../components/ChatbotAvatar';
 import { exportRowsToCsv } from '../utils/exportCsv';
 
 function FormattedText({ text }) {
@@ -162,10 +163,11 @@ export default function ChatbotPage() {
     <div className="max-w-3xl mx-auto flex flex-col h-[calc(100vh-4rem)]">
       <div className="pb-3 border-b border-slate-200 flex items-center justify-between gap-4">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-full bg-brand-600 text-white flex items-center justify-center shadow-sm">
-            <Bot className="w-4 h-4" />
+          <ChatbotAvatar size="md" showStatus />
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 leading-tight">EduMind AI</h2>
+            <p className="text-[11px] text-slate-500">School Database Assistant</p>
           </div>
-          <h2 className="text-base font-semibold text-slate-900">EduMind AI</h2>
         </div>
 
         <button
@@ -182,8 +184,8 @@ export default function ChatbotPage() {
       <div className="flex-1 overflow-y-auto py-6 space-y-6 pr-1">
         {messages.length === 0 && !loading && (
           <div className="h-full flex flex-col items-center justify-center text-center px-4">
-            <div className="w-12 h-12 rounded-2xl bg-brand-50 text-brand-600 flex items-center justify-center mb-3">
-              <Bot className="w-6 h-6" />
+            <div className="mb-4">
+              <ChatbotAvatar size="lg" showStatus />
             </div>
             <h3 className="text-xl font-semibold text-slate-800">How can I help you today?</h3>
           </div>
@@ -201,8 +203,8 @@ export default function ChatbotPage() {
             </div>
           ) : (
             <div key={idx} className="flex items-start gap-3">
-              <div className="w-7 h-7 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center shrink-0 mt-0.5">
-                <Bot className="w-4 h-4" />
+              <div className="mt-0.5">
+                <ChatbotAvatar size="sm" />
               </div>
 
               <div className="flex-1 min-w-0 space-y-2.5">
@@ -313,9 +315,7 @@ export default function ChatbotPage() {
 
         {loading && (
           <div className="flex items-start gap-3">
-            <div className="w-7 h-7 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center shrink-0">
-              <Bot className="w-4 h-4" />
-            </div>
+            <ChatbotAvatar size="sm" thinking />
             <div className="bg-white border border-slate-200 rounded-2xl rounded-tl-sm px-4 py-2.5 text-sm text-slate-600 flex items-center gap-2 shadow-sm">
               <Loader2 className="w-4 h-4 text-brand-600 animate-spin shrink-0" />
               <span>{liveStage || 'Thinking...'}</span>

@@ -1,9 +1,8 @@
 import { useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   BrainCircuit,
   LayoutDashboard,
-  MessageSquareCode,
   GraduationCap,
   Wallet,
   CalendarCheck,
@@ -16,9 +15,9 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useRealtime } from '../context/RealtimeContext';
+import ChatbotAvatar from './ChatbotAvatar';
 
 const navItems = [
-  { to: '/', label: 'EduMind AI Chat', icon: MessageSquareCode },
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/alerts', label: 'Risk & Alerts', icon: ShieldAlert },
   { to: '/academic', label: 'Academics', icon: GraduationCap },
@@ -32,6 +31,7 @@ export default function Layout() {
     useRealtime();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
 
   const handleLogout = () => {
     logout();
@@ -47,7 +47,11 @@ export default function Layout() {
   return (
     <div className="min-h-screen flex bg-slate-50">
       <aside className="w-64 bg-slate-900 text-slate-100 flex flex-col shrink-0">
-        <div className="p-5 flex items-center gap-3 border-b border-slate-800">
+        <button
+          type="button"
+          onClick={() => navigate('/')}
+          className="p-5 flex items-center gap-3 border-b border-slate-800 text-left hover:bg-slate-800/50 transition"
+        >
           <div className="p-2 rounded-xl bg-brand-600 text-white">
             <BrainCircuit className="w-6 h-6" />
           </div>
@@ -55,7 +59,7 @@ export default function Layout() {
             <h1 className="font-bold text-lg leading-tight">EduMind AI</h1>
             <p className="text-xs text-slate-400">Intelligent School OS</p>
           </div>
-        </div>
+        </button>
 
         <nav className="flex-1 p-3 space-y-1">
           {navItems.map(({ to, label, icon: Icon }) => (
@@ -193,6 +197,19 @@ export default function Layout() {
             </div>
           ))}
         </div>
+      )}
+      {location.pathname !== '/' && (
+        <button
+          type="button"
+          onClick={() => navigate('/')}
+          title="Open EduMind AI Assistant"
+          className="fixed bottom-6 right-6 z-40 group flex items-center gap-2.5 bg-white hover:bg-brand-50 border border-slate-200 rounded-full p-1.5 pr-3.5 shadow-lg hover:shadow-xl transition"
+        >
+          <ChatbotAvatar size="md" showStatus />
+          <span className="text-xs font-semibold text-slate-800 group-hover:text-brand-700">
+            Ask EduMind AI
+          </span>
+        </button>
       )}
     </div>
   );

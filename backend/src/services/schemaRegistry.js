@@ -27,6 +27,10 @@ export const DATABASE_SCHEMAS = {
       student_fees: ['fee_id', 'student_id', 'fee_structure_id', 'total_fee', 'paid_amount', 'due_date', 'payment_status'],
       payments: ['payment_id', 'fee_id', 'amount_paid', 'payment_method', 'payment_date', 'transaction_reference'],
       discounts: ['discount_id', 'student_id', 'discount_amount', 'reason'],
+      faculty_salaries: [
+        'salary_id', 'teacher_id', 'salary_month', 'base_salary', 'allowances', 'deductions',
+        'net_salary', 'paid_amount', 'payment_date', 'payment_status', 'payment_method', 'transaction_reference',
+      ],
     },
   },
   attendance: {
@@ -36,7 +40,7 @@ export const DATABASE_SCHEMAS = {
     tables: {
       attendance_sessions: ['session_id', 'class_id', 'attendance_date', 'session_type'],
       student_attendance: ['attendance_id', 'session_id', 'student_id', 'status', 'remarks'],
-      teacher_attendance: ['attendance_id', 'teacher_id', 'attendance_date', 'status'],
+      teacher_attendance: ['attendance_id', 'teacher_id', 'attendance_date', 'status', 'sessions_allotted', 'sessions_taken', 'remarks'],
       leave_requests: ['leave_id', 'student_id', 'teacher_id', 'applicant_type', 'start_date', 'end_date', 'reason', 'status', 'created_at'],
     },
   },

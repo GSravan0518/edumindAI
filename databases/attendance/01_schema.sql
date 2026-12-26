@@ -24,6 +24,9 @@ CREATE TABLE IF NOT EXISTS teacher_attendance (
     teacher_id INT NOT NULL,
     attendance_date DATE NOT NULL,
     status VARCHAR(15) NOT NULL CHECK (status IN ('Present', 'Absent', 'On Leave', 'Late')),
+    sessions_allotted INT NOT NULL DEFAULT 5 CHECK (sessions_allotted >= 0),
+    sessions_taken INT NOT NULL DEFAULT 5 CHECK (sessions_taken >= 0),
+    remarks VARCHAR(200),
     UNIQUE (teacher_id, attendance_date)
 );
 

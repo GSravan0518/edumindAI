@@ -46,3 +46,21 @@ CREATE TABLE IF NOT EXISTS discounts (
     reason VARCHAR(200) NOT NULL,
     INDEX idx_discounts_student (student_id)
 );
+
+CREATE TABLE IF NOT EXISTS faculty_salaries (
+    salary_id INT AUTO_INCREMENT PRIMARY KEY,
+    teacher_id INT NOT NULL,
+    salary_month VARCHAR(7) NOT NULL,
+    base_salary DECIMAL(10, 2) NOT NULL,
+    allowances DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+    deductions DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+    net_salary DECIMAL(10, 2) NOT NULL,
+    paid_amount DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+    payment_date DATE NULL,
+    payment_status ENUM('Paid', 'Partial', 'Pending', 'Overdue') NOT NULL DEFAULT 'Pending',
+    payment_method ENUM('Bank Transfer', 'Cheque', 'UPI', 'Cash') NULL,
+    transaction_reference VARCHAR(80) NULL UNIQUE,
+    INDEX idx_faculty_salaries_teacher (teacher_id),
+    INDEX idx_faculty_salaries_month (salary_month),
+    INDEX idx_faculty_salaries_status (payment_status)
+);
