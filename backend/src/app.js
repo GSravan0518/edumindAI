@@ -17,10 +17,17 @@ import alertsRoutes from './routes/alerts.js';
 const app = express();
 app.set('trust proxy', 1);
 
+const allowedOrigins = env.FRONTEND_URL.split(',').map((s) => s.trim());
+
 app.use(helmet());
 app.use(
   cors({
-    origin: env.FRONTEND_URL.split(',').map((s) => s.trim()),
+    origin(origin, callback) {
+      if (!origin || allowedOrigins.includes(origin) || origin.endsWith('.vercel.app')) {
+        return callback(null, true);
+      }
+      return callback(new Error('Not allowed by CORS'));
+    },
     credentials: true,
   })
 );
