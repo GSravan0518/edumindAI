@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Send,
-  Bot,
   User,
   Database,
   Code2,
@@ -11,6 +10,8 @@ import {
   Loader2,
   Plus,
   Table2,
+  History,
+  Trash2,
 } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -57,13 +58,70 @@ function FormattedText({ text }) {
 
 export default function ChatbotPage() {
   const { user } = useAuth();
+  const storageKey = `edumind_chat_sessions_${user?.email || 'guest'}`;
+
+  const [sessions, setSessions] = useState(() => {
+    try {
+      const raw = localStorage.getItem(`edumind_chat_sessions_${user?.email || 'guest'}`);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [activeSessionId, setActiveSessionId] = useState(() => {
+    try {
+      const raw = localStorage.getItem(`edumind_chat_sessions_${user?.email || 'guest'}`);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return parsed[0]?.id || `chat-${Date.now()}`;
+    } catch {
+      return `chat-${Date.now()}`;
+    }
+  });
+  const [messages, setMessages] = useState(() => {
+    try {
+      const raw = localStorage.getItem(`edumind_chat_sessions_${user?.email || 'guest'}`);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return parsed[0]?.messages || [];
+    } catch {
+      return [];
+    }
+  });
+
   const [question, setQuestion] = useState('');
-  const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
   const [liveStage, setLiveStage] = useState('');
   const [expandedDetails, setExpandedDetails] = useState({});
   const [expandedSql, setExpandedSql] = useState({});
+  const [historyOpen, setHistoryOpen] = useState(false);
   const bottomRef = useRef(null);
+
+  // Persist current conversation into sessions list in localStorage
+  useEffect(() => {
+    if (!messages.length) return;
+    const firstUser = messages.find((m) => m.role === 'user')?.content || 'Conversation';
+    const title = firstUser.length > 48 ? `${firstUser.slice(0, 48)}...` : firstUser;
+
+    setSessions((prev) => {
+      const existingIdx = prev.findIndex((s) => s.id === activeSessionId);
+      const updatedSession = {
+        id: activeSessionId,
+        title,
+        updatedAt: Date.now(),
+        messages: messages.slice(-40),
+      };
+      const next =
+        existingIdx >= 0
+          ? [updatedSession, ...prev.filter((s) => s.id !== activeSessionId)]
+          : [updatedSession, ...prev];
+      const trimmed = next.slice(0, 20);
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(trimmed));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return trimmed;
+    });
+  }, [messages, activeSessionId, storageKey]);
 
   useEffect(() => {
     if (messages.length > 0 || loading) {
@@ -76,10 +134,37 @@ export default function ChatbotPage() {
 
   const startNewChat = () => {
     if (loading) return;
+    setActiveSessionId(`chat-${Date.now()}`);
     setMessages([]);
     setExpandedDetails({});
     setExpandedSql({});
     setQuestion('');
+    setHistoryOpen(false);
+  };
+
+  const loadSession = (session) => {
+    if (loading) return;
+    setActiveSessionId(session.id);
+    setMessages(session.messages || []);
+    setExpandedDetails({});
+    setExpandedSql({});
+    setHistoryOpen(false);
+  };
+
+  const deleteSession = (e, sessionId) => {
+    e.stopPropagation();
+    setSessions((prev) => {
+      const next = prev.filter((s) => s.id !== sessionId);
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(next));
+      } catch {
+        // Ignore
+      }
+      return next;
+    });
+    if (sessionId === activeSessionId) {
+      startNewChat();
+    }
   };
 
   const askQuestion = async (e) => {
@@ -170,15 +255,64 @@ export default function ChatbotPage() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={startNewChat}
-          disabled={loading || messages.length === 0}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition disabled:opacity-40"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          New Chat
-        </button>
+        <div className="relative flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setHistoryOpen((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition"
+          >
+            <History className="w-3.5 h-3.5" />
+            History{sessions.length > 0 ? ` (${sessions.length})` : ''}
+          </button>
+
+          <button
+            type="button"
+            onClick={startNewChat}
+            disabled={loading || messages.length === 0}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition disabled:opacity-40"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            New Chat
+          </button>
+
+          {historyOpen && (
+            <div className="absolute right-0 top-10 w-80 bg-white border border-slate-200 rounded-xl shadow-xl z-30 p-2 space-y-1 max-h-80 overflow-y-auto">
+              <div className="px-2 py-1 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                Previous Conversations
+              </div>
+              {sessions.length === 0 ? (
+                <p className="text-xs text-slate-400 px-2 py-4 text-center">No saved conversations yet.</p>
+              ) : (
+                sessions.map((s) => (
+                  <div
+                    key={s.id}
+                    onClick={() => loadSession(s)}
+                    className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg cursor-pointer text-xs transition ${
+                      s.id === activeSessionId
+                        ? 'bg-brand-50 text-brand-700 font-medium'
+                        : 'hover:bg-slate-50 text-slate-700'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate">{s.title}</p>
+                      <p className="text-[10px] text-slate-400">
+                        {s.messages?.length || 0} messages · {new Date(s.updatedAt).toLocaleDateString()}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => deleteSession(e, s.id)}
+                      title="Delete conversation"
+                      className="p-1 text-slate-400 hover:text-rose-600 rounded"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto py-6 space-y-6 pr-1">
