@@ -9,14 +9,16 @@ const hasRealOpenAiKey =
   Boolean(env.OPENAI_API_KEY) && !env.OPENAI_API_KEY.includes('your-openai-api-key');
 const openaiClient = hasRealOpenAiKey ? new OpenAI({ apiKey: env.OPENAI_API_KEY }) : null;
 
-const GREETING_RE = /^(hi|hello|hey|good\s+(morning|afternoon|evening)|howdy|greetings|thanks|thank\s+you|thx|ok|okay|bye|goodbye)[!.\s?]*$/i;
+const GREETING_RE = /^(hi|hello|hey|good\s+(morning|afternoon|evening)|howdy|greetings|thanks|thank\s+you|thx|ok|okay|bye|goodbye|hi\s+buddy|hey\s+buddy|how\s+are\s+you)[!.,\s?]*$/i;
+const SMALLTALK_RE = /\b(hi|hello|hey)\b.*\b(how\s+are\s+you|buddy|there)\b|^\s*(how\s+are\s+you|what'?s\s+up|sup)\b/i;
+const CAPABILITY_RE = /\b(what\s+can\s+you\s+do|what\s+can\s+you\s+help|how\s+can\s+you\s+help|what\s+do\s+you\s+do|who\s+are\s+you|your\s+capabilities|help\s+me)\b/i;
 
 const DB_KEYWORDS = [
   'student', 'students', 'pupil', 'admission', 'admitted', 'joined', 'joining', 'join', 'enroll', 'enrolled', 'parent', 'guardian', 'contact', 'phone', 'mobile', 'email', 'dob', 'birth',
   'teacher', 'teachers', 'faculty', 'staff', 'teaches', 'qualification',
   'class', 'classes', 'grade', 'section', 'sections', 'male', 'female', 'boy', 'boys', 'girl', 'girls',
   'subject', 'subjects', 'math', 'mathematics', 'science', 'english', 'history', 'computer',
-  'exam', 'exams', 'mark', 'marks', 'score', 'scores', 'scored', 'average', 'top', 'lowest', 'highest', 'best', 'worst',
+  'exam', 'exams', 'mark', 'marks', 'score', 'scores', 'scored', 'average', 'top', 'topper', 'first', '1st', 'lowest', 'highest', 'best', 'worst',
   'fee', 'fees', 'payment', 'payments', 'paid', 'pending', 'overdue', 'unpaid', 'due', 'dues', 'balance', 'discount', 'discounts', 'tuition', 'revenue', 'collection', 'billed',
   'salary', 'salaries', 'payroll', 'allotted', 'alloted', 'taken',
   'attendance', 'absent', 'abesent', 'present', 'late', 'excused', 'session', 'sessions', 'leave', 'leaves',
@@ -24,8 +26,18 @@ const DB_KEYWORDS = [
   'aarav', 'ananya', 'vivaan', 'diya', 'ishaan', 'saanvi', 'rohan', 'myra', 'aditya', 'kavya', 'arnav', 'kabir', 'meera', 'devansh', 'riya', 'siddharth', 'tara', 'karan', 'nisha', 'pranav', 'arjun', 'priya', 'vikram', 'sunita', 'karthik', 'neha', 'rahul',
 ];
 
-function isGreeting(question) {
-  return GREETING_RE.test(question.trim());
+function getConversationalReply(question) {
+  const q = question.trim().toLowerCase();
+  if (CAPABILITY_RE.test(q)) {
+    return "I'm **EduMind AI**, your school assistant. I can help you look up:\n\n- **Students & Academics**: profiles, admission numbers, exam marks, and class toppers\n- **Attendance**: daily absentees, attendance percentages, and leave requests\n- **Finance**: student fee balances, payments, and discounts\n- **Faculty**: teacher subjects, allotted vs. taken sessions, and salary status\n\nJust ask me a question in plain English!";
+  }
+  if (GREETING_RE.test(q) || SMALLTALK_RE.test(q)) {
+    if (q.includes('thank')) return "You're welcome! Let me know if you need anything else.";
+    if (q.includes('bye')) return 'Goodbye! Have a great day.';
+    if (q.includes('how are you')) return "I'm doing great, thanks for asking! How can I help you with school records today?";
+    return 'Hi there! How can I help you with your school records today?';
+  }
+  return null;
 }
 
 const OUT_OF_SCOPE_MESSAGE = "Sorry, I can't have access for that data.";
@@ -37,7 +49,7 @@ async function isDatabaseRelatedQuestion(question, history = []) {
   if (await resolveTargetPerson(question, history)) return true;
 
   // Allow short conversational follow-ups if the previous turn was a database query
-  const isFollowUp = /\b(them|those|these|their|they|he|she|his|her|more|details|list|show|filter|sort|who)\b/i.test(q);
+  const isFollowUp = /\b(them|those|these|their|they|he|she|his|her|more|details|list|show|filter|sort|who|that day|that date|everyone)\b/i.test(q);
   if (isFollowUp && history.some((m) => m.role === 'user' && DB_KEYWORDS.some((kw) => m.content.toLowerCase().includes(kw)))) {
     return true;
   }
@@ -105,6 +117,45 @@ function formatLocalIsoDate(d) {
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
+}
+
+const MONTH_NAMES_FULL = [
+  '', 'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+function validateCalendarYmd(year, month, day) {
+  if (month < 1 || month > 12) {
+    return { valid: false, error: `Month ${month} is not a valid calendar month. Please share a valid date.` };
+  }
+  const maxDays = new Date(year, month, 0).getDate();
+  if (day < 1 || day > maxDays) {
+    return {
+      valid: false,
+      error: `${MONTH_NAMES_FULL[month]} ${day}, ${year} is not a valid calendar date (${MONTH_NAMES_FULL[month]} ${year} only has ${maxDays} days). Could you please clarify which date you'd like me to check?`,
+    };
+  }
+  return { valid: true, iso: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}` };
+}
+
+function checkInvalidDateInText(text) {
+  const iso = text.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
+  if (iso) {
+    const c = validateCalendarYmd(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+    if (!c.valid) return c.error;
+  }
+  const defaultYear = new Date().getFullYear();
+  const mdy = text.match(/\b([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b/i);
+  if (mdy && MONTHS[mdy[1].toLowerCase()]) {
+    const c = validateCalendarYmd(mdy[3] ? Number(mdy[3]) : defaultYear, Number(MONTHS[mdy[1].toLowerCase()]), Number(mdy[2]));
+    if (!c.valid) return c.error;
+  }
+  const dmy = text.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]+)(?:,?\s+(\d{4}))?\b/i);
+  if (dmy && MONTHS[dmy[2].toLowerCase()]) {
+    const c = validateCalendarYmd(dmy[3] ? Number(dmy[3]) : defaultYear, Number(MONTHS[dmy[2].toLowerCase()]), Number(dmy[1]));
+    if (!c.valid) return c.error;
+  }
+  return null;
 }
 
 function extractIsoDate(question) {
@@ -872,13 +923,8 @@ async function synthesizeAnswer(question, combinedRows, queryLogs, mode) {
 }
 
 export async function processNaturalLanguageQuery(question, onProgress = () => {}, history = []) {
-  if (isGreeting(question)) {
-    const lower = question.trim().toLowerCase();
-    const reply = lower.includes('thank')
-      ? "You're welcome! Let me know if you need anything else."
-      : lower.includes('bye')
-        ? 'Goodbye!'
-        : 'Hi! How can I help you today?';
+  const conversationalReply = getConversationalReply(question);
+  if (conversationalReply) {
     return {
       question,
       mode: 'conversational',
@@ -888,7 +934,22 @@ export async function processNaturalLanguageQuery(question, onProgress = () => {
       rowCount: 0,
       data: [],
       chart: { type: 'none' },
-      answer: reply,
+      answer: conversationalReply,
+    };
+  }
+
+  const invalidDateMsg = checkInvalidDateInText(question);
+  if (invalidDateMsg) {
+    return {
+      question,
+      mode: 'clarification',
+      databasesUsed: [],
+      joinKey: null,
+      queries: [],
+      rowCount: 0,
+      data: [],
+      chart: { type: 'none' },
+      answer: invalidDateMsg,
     };
   }
 

@@ -16,29 +16,83 @@ const MONTHS = {
   december: '12', dec: '12',
 };
 
-function extractIsoDate(text) {
+const MONTH_NAMES = [
+  '', 'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+function validateYmd(year, month, day) {
+  if (month < 1 || month > 12) {
+    return { valid: false, error: `Month ${month} is not a valid calendar month. Please share a valid date.` };
+  }
+  const maxDays = new Date(year, month, 0).getDate();
+  if (day < 1 || day > maxDays) {
+    return {
+      valid: false,
+      error: `${MONTH_NAMES[month]} ${day}, ${year} is not a valid calendar date (${MONTH_NAMES[month]} ${year} only has ${maxDays} days). Could you please clarify which date you'd like me to check?`,
+    };
+  }
+  return {
+    valid: true,
+    iso: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+  };
+}
+
+function parseDateInfo(text) {
   if (/\byesterday\b/i.test(text)) {
     const d = new Date();
     d.setDate(d.getDate() - 1);
-    return d.toISOString().slice(0, 10);
+    return { iso: d.toISOString().slice(0, 10), invalidError: null };
   }
   if (/\btoday\b/i.test(text)) {
-    return new Date().toISOString().slice(0, 10);
+    return { iso: new Date().toISOString().slice(0, 10), invalidError: null };
   }
 
-  const iso = text.match(/\b(\d{4}-\d{2}-\d{2})\b/);
-  if (iso) return iso[1];
+  const iso = text.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
+  if (iso) {
+    const check = validateYmd(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+    return check.valid ? { iso: check.iso, invalidError: null } : { iso: null, invalidError: check.error };
+  }
 
-  const mdy = text.match(/\b([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b/i);
+  const defaultYear = new Date().getFullYear();
+
+  // e.g. "feb 30 2026" or "February 30"
+  const mdy = text.match(/\b([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b/i);
   if (mdy && MONTHS[mdy[1].toLowerCase()]) {
-    return `${mdy[3]}-${MONTHS[mdy[1].toLowerCase()]}-${mdy[2].padStart(2, '0')}`;
+    const y = mdy[3] ? Number(mdy[3]) : defaultYear;
+    const m = Number(MONTHS[mdy[1].toLowerCase()]);
+    const d = Number(mdy[2]);
+    const check = validateYmd(y, m, d);
+    return check.valid ? { iso: check.iso, invalidError: null } : { iso: null, invalidError: check.error };
   }
 
-  const dmy = text.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]+),?\s+(\d{4})\b/i);
+  // e.g. "30 feb 2026" or "30th February"
+  const dmy = text.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]+)(?:,?\s+(\d{4}))?\b/i);
   if (dmy && MONTHS[dmy[2].toLowerCase()]) {
-    return `${dmy[3]}-${MONTHS[dmy[2].toLowerCase()]}-${dmy[1].padStart(2, '0')}`;
+    const y = dmy[3] ? Number(dmy[3]) : defaultYear;
+    const m = Number(MONTHS[dmy[2].toLowerCase()]);
+    const d = Number(dmy[1]);
+    const check = validateYmd(y, m, d);
+    return check.valid ? { iso: check.iso, invalidError: null } : { iso: null, invalidError: check.error };
   }
-  return null;
+  return { iso: null, invalidError: null };
+}
+
+function extractIsoDate(text) {
+  return parseDateInfo(text).iso;
+}
+
+function resolveDateWithHistory(text, history = []) {
+  const direct = parseDateInfo(text);
+  if (direct.invalidError || direct.iso) return direct;
+
+  if (/\b(that day|that date|same day|the day|then)\b/i.test(text)) {
+    for (let i = history.length - 1; i >= 0; i -= 1) {
+      const prev = parseDateInfo(history[i].content || '');
+      if (prev.iso) return prev;
+    }
+  }
+  return { iso: null, invalidError: null };
 }
 
 function extractGradeNumber(text) {
@@ -176,10 +230,23 @@ export function answerWithLocalEngine(question, history = []) {
   const gradeNum = extractGradeNumber(q);
   const threshold = extractThreshold(q);
   const isCount = /\b(how many|count|number of)\b/i.test(q);
-  const wantsHighest = /\b(highest|top|best|max|maximum|rank\s*1|first)\b/i.test(q);
+  const wantsHighest = /\b(highest|top|best|max|maximum|rank\s*1|first|1st|topper)\b/i.test(q);
+  const isSingleFirstQuery = /\b(who\s+is|who's|who)\b.*\b(first|1st|topper|top\s+student|highest|best)\b/i.test(q) && !/\btop\s+\d+\b/i.test(q);
   const wantsLowest = /\b(lowest|worst|min|minimum|weakest|bottom)\b/i.test(q);
   const wantsAverage = /\b(average|avg|mean)\b/i.test(q);
   const subject = detectSubject(q, snap.subjects);
+
+  // 0. Check for invalid calendar dates (e.g., February 30)
+  const dateCheck = resolveDateWithHistory(q, history);
+  if (dateCheck.invalidError) {
+    return {
+      databasesUsed: [],
+      rowCount: 0,
+      data: [],
+      chart: { type: 'none' },
+      answer: dateCheck.invalidError,
+    };
+  }
 
   // 1. Specific student lookup (by student name, admission number, parent name, email, or phone)
   const admMatch = q.match(/adm-\d{4}-\d{3}/i);
@@ -518,8 +585,71 @@ export function answerWithLocalEngine(question, history = []) {
   const mentionsFee = /\b(fee|fees|paid|pending|overdue|unpaid|due|balance|collection|revenue)\b/i.test(q);
   const mentionsMarks = /\b(mark|marks|score|scores|scored|top|average)\b/i.test(q) || Boolean(subject);
 
-  // 5b. Date-specific attendance (e.g. "how many students were absent yesterday" or "absent on August 2, 2026 in 10th grade")
-  const queryDate = extractIsoDate(q);
+  // 5b. "Was everyone present that day?" yes/no conversational check
+  const isEveryonePresentQuery =
+    /\b(everyone|everybody|all\s+students|all)\b.*\bpresent\b|\bpresent\b.*\b(everyone|everybody|all)\b/i.test(q);
+  if (isEveryonePresentQuery) {
+    const targetDate = dateCheck.iso;
+    if (!targetDate) {
+      return {
+        databasesUsed: ['attendance'],
+        rowCount: 0,
+        data: [],
+        chart: { type: 'none' },
+        answer: 'Which date are you asking about? Please share a date (for example, `2026-12-25`) and I will check if everyone was present.',
+      };
+    }
+
+    const sessMap = new Map(snap.attendanceSessions.map((s) => [s.session_id, s]));
+    const stuMap = new Map(enrichedStudents.map((s) => [s.student_id, s]));
+    const dayRows = snap.studentAttendance
+      .map((r) => {
+        const sess = sessMap.get(r.session_id);
+        const stu = stuMap.get(r.student_id);
+        if (!sess || !stu || sess.attendance_date !== targetDate) return null;
+        if (gradeNum && stu.grade_number !== gradeNum) return null;
+        return { student_name: stu.student_name, class_name: stu.class_name, status: r.status };
+      })
+      .filter(Boolean);
+
+    if (!dayRows.length) {
+      return {
+        databasesUsed: ['attendance'],
+        rowCount: 0,
+        data: [],
+        chart: { type: 'none' },
+        answer: `No attendance sessions were recorded${gradeNum ? ` for Grade ${gradeNum}` : ''} on **${targetDate}**.`,
+      };
+    }
+
+    const absentList = dayRows.filter((r) => r.status === 'Absent');
+    const lateList = dayRows.filter((r) => r.status === 'Late');
+    const presentCount = dayRows.filter((r) => r.status === 'Present').length;
+    const scope = gradeNum ? ` in **Grade ${gradeNum}**` : '';
+
+    if (absentList.length === 0 && lateList.length === 0) {
+      return {
+        databasesUsed: ['academic', 'attendance'],
+        rowCount: 0,
+        data: [],
+        chart: { type: 'none' },
+        answer: `Yes, all **${dayRows.length}** students${scope} were present on **${targetDate}**.`,
+      };
+    }
+
+    const absentNames = absentList.slice(0, 5).map((r) => r.student_name).join(', ');
+    const moreAbsent = absentList.length > 5 ? ` and ${absentList.length - 5} more` : '';
+    return {
+      databasesUsed: ['academic', 'attendance'],
+      rowCount: absentList.length,
+      data: absentList,
+      chart: { type: 'none' },
+      answer: `No, not everyone was present${scope} on **${targetDate}**. Out of **${dayRows.length}** students, **${presentCount}** were present${absentList.length ? `, **${absentList.length}** were absent (${absentNames}${moreAbsent})` : ''}${lateList.length ? `, and **${lateList.length}** were late` : ''}.`,
+    };
+  }
+
+  // 5c. Date-specific attendance (e.g. "how many students were absent yesterday" or "absent on August 2, 2026 in 10th grade")
+  const queryDate = dateCheck.iso;
   if (mentionsAtt && queryDate && !/\b(join|joined|admit|admitted|admission|enroll|enrolled)\b/i.test(q)) {
     const statusWanted = /\babsent\b/i.test(q) ? 'Absent' : /\bpresent\b/i.test(q) ? 'Present' : /\blate\b/i.test(q) ? 'Late' : /\bexcused\b/i.test(q) ? 'Excused' : null;
     const sessMap = new Map(snap.attendanceSessions.map((s) => [s.session_id, s]));
@@ -653,7 +783,20 @@ export function answerWithLocalEngine(question, history = []) {
       .filter((s) => s[metric] !== null && s[metric] !== undefined)
       .sort((a, b) => (wantsLowest ? a[metric] - b[metric] : b[metric] - a[metric]));
     if (topN) pool = pool.slice(0, topN);
-    else if (wantsHighest || wantsLowest) pool = pool.slice(0, 3);
+    else if (isSingleFirstQuery && pool.length) {
+      const top = pool[0];
+      const metricLabel = subject ? `${subject.subject_name} score` : mentionsAtt ? 'attendance' : 'average score';
+      const metricVal = metric === 'attendance_percentage' ? `${top[metric]}%` : `${top[metric]}`;
+      return {
+        databasesUsed: [...dbs],
+        rowCount: 1,
+        data: [top],
+        chart: { type: 'none' },
+        answer: gradeNum
+          ? `**${top.student_name}** (${top.class_name} ${top.section_name}) is first in **Grade ${gradeNum}** with an ${metricLabel} of **${metricVal}**.`
+          : `**${top.student_name}** (${top.class_name} ${top.section_name}) is currently first overall with an ${metricLabel} of **${metricVal}**. Let me know if you'd like to check a specific grade (Grades 8–12).`,
+      };
+    } else if (wantsHighest || wantsLowest) pool = pool.slice(0, 3);
   }
 
   if (!pool.length) {
