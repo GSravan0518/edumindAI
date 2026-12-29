@@ -1,6 +1,6 @@
 {
   "framework": "vite",
-  "installCommand": "rm -rf node_modules ../node_modules package-lock.json ../package-lock.json && npm install --no-package-lock --include=optional",
+  "installCommand": "rm -rf node_modules ../node_modules package-lock.json ../package-lock.json && npm install --no-package-lock --include=optional --include=dev",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "rewrites": [
