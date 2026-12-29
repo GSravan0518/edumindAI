@@ -1,5 +1,5 @@
 {
-  "installCommand": "cd frontend && npm install && cd ../backend && npm install",
+  "installCommand": "rm -rf node_modules frontend/node_modules backend/node_modules package-lock.json frontend/package-lock.json backend/package-lock.json && npm install --no-package-lock --include=optional",
   "buildCommand": "cd frontend && npm run build",
   "outputDirectory": "frontend/dist",
   "rewrites": [
