@@ -176,25 +176,55 @@ function buildEnrichedStudents(snap) {
   });
 }
 
-function findEntityInTextOrHistory(text, history, items, nameKey) {
-  const q = text.toLowerCase();
-  const match = (str) =>
-    items.find((item) => {
-      const full = item[nameKey].toLowerCase();
-      const parts = full.split(/\s+/).filter((p) => p.length > 2 && !['dr.', 'prof.', 'ms.', 'mr.'].includes(p));
-      return str.includes(full) || parts.some((p) => new RegExp(`\\b${p}\\b`, 'i').test(str));
-    });
+function scoreEntityMatch(str, rawName) {
+  const full = String(rawName || '').toLowerCase();
+  const strippedFull = full.replace(/\b(dr|prof|professor|ms|mr|mrs)\.?\s+/gi, '').trim();
+  const parts = strippedFull.split(/\s+/).filter((p) => p.length > 2);
+  if (!parts.length) return 0;
 
-  const direct = match(q);
+  let matchedParts = 0;
+  for (const p of parts) {
+    if (new RegExp(`\\b${p}\\b`, 'i').test(str)) {
+      matchedParts += 1;
+    }
+  }
+  if (!matchedParts) return 0;
+  let score = matchedParts * 2;
+  if (str.includes(full) || (strippedFull && str.includes(strippedFull))) {
+    score += 10;
+  }
+  return score;
+}
+
+function findBestEntityMatch(text, history, items, nameKey) {
+  const q = text.toLowerCase();
+  const bestIn = (str) => {
+    let bestItem = null;
+    let bestScore = 0;
+    for (const item of items) {
+      const score = scoreEntityMatch(str, item[nameKey]);
+      if (score > bestScore) {
+        bestScore = score;
+        bestItem = item;
+      }
+    }
+    return bestItem ? { item: bestItem, score: bestScore, fromHistory: false } : null;
+  };
+
+  const direct = bestIn(q);
   if (direct) return direct;
 
   if (/\b(he|she|his|her|him|they|their|them|this student|that student|contact|parent|phone|email|fees|marks|attendance|session|sessions|allotted|alloted|taken|salary|salaries|payroll)\b/i.test(q)) {
     for (let i = history.length - 1; i >= 0; i -= 1) {
-      const found = match((history[i].content || '').toLowerCase());
-      if (found) return found;
+      const found = bestIn((history[i].content || '').toLowerCase());
+      if (found) return { ...found, fromHistory: true };
     }
   }
   return null;
+}
+
+function findEntityInTextOrHistory(text, history, items, nameKey) {
+  return findBestEntityMatch(text, history, items, nameKey)?.item || null;
 }
 
 function detectSubject(text, subjects) {
@@ -253,12 +283,21 @@ export function answerWithLocalEngine(question, history = []) {
     };
   }
 
-  // 1. Specific student lookup (by student name, admission number, parent name, email, or phone)
+  // 1. Specific person lookup (compare teacher vs student match score so "who is prof meera nair" never matches "Kavya Nair")
   const admMatch = q.match(/adm-\d{4}-\d{3}/i);
-  const targetStudent =
-    (admMatch && enrichedStudents.find((s) => s.admission_number.toLowerCase() === admMatch[0].toLowerCase())) ||
-    findEntityInTextOrHistory(q, history, enrichedStudents, 'student_name') ||
-    findEntityInTextOrHistory(q, history, enrichedStudents, 'parent_name');
+  const directTeacherMatch = findBestEntityMatch(q, history, snap.teachers, 'teacher_name');
+  const directStudentMatch =
+    (admMatch && { item: enrichedStudents.find((s) => s.admission_number.toLowerCase() === admMatch[0].toLowerCase()), score: 100, fromHistory: false }) ||
+    findBestEntityMatch(q, history, enrichedStudents, 'student_name') ||
+    findBestEntityMatch(q, history, enrichedStudents, 'parent_name');
+  const hasTeacherCue = /\b(prof|professor|dr|teacher|teachers|faculty|salary|salaries|payroll|allotted|alloted|sessions)\b/i.test(q);
+  const preferTeacher =
+    Boolean(directTeacherMatch) &&
+    !admMatch &&
+    (!directStudentMatch?.item ||
+      directTeacherMatch.score > directStudentMatch.score ||
+      (directTeacherMatch.score === directStudentMatch.score && hasTeacherCue));
+  const targetStudent = !preferTeacher ? directStudentMatch?.item || null : null;
   if (targetStudent) {
     if (/\b(joining|joined|join\s*date|admission\s*date)\b/i.test(q)) {
       return {
