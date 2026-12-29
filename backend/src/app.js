@@ -19,11 +19,18 @@ app.set('trust proxy', 1);
 
 const allowedOrigins = env.FRONTEND_URL.split(',').map((s) => s.trim());
 
+const LOCAL_ORIGIN_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+
 app.use(helmet());
 app.use(
   cors({
     origin(origin, callback) {
-      if (!origin || allowedOrigins.includes(origin) || origin.endsWith('.vercel.app')) {
+      if (
+        !origin ||
+        allowedOrigins.includes(origin) ||
+        origin.endsWith('.vercel.app') ||
+        (env.NODE_ENV !== 'production' && LOCAL_ORIGIN_RE.test(origin))
+      ) {
         return callback(null, true);
       }
       return callback(new Error('Not allowed by CORS'));

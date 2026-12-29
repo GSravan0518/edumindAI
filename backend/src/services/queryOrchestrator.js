@@ -32,11 +32,18 @@ export function combineMultiDbResults(resultSets, joinKey, joinType = 'inner') {
 
   const primaryRows = resultSets[0].rows;
   const combined = [];
+  const seenPrimary = new Map();
 
   for (const baseRow of primaryRows) {
     const keyVal = baseRow[joinKey];
     if (keyVal === undefined || keyVal === null) continue;
     const k = String(keyVal);
+
+    if (seenPrimary.has(k)) {
+      const idx = seenPrimary.get(k);
+      combined[idx] = { ...combined[idx], ...baseRow };
+      continue;
+    }
 
     let merged = { ...baseRow };
     let matchedAll = true;
@@ -52,6 +59,7 @@ export function combineMultiDbResults(resultSets, joinKey, joinType = 'inner') {
     }
 
     if (joinType === 'inner' && !matchedAll) continue;
+    seenPrimary.set(k, combined.length);
     combined.push(merged);
   }
 
@@ -69,8 +77,9 @@ export async function executeQueryPlan(plan, executor = defaultExecuteQuery) {
     return { queryLogs: [], combinedRows: [] };
   }
 
+  const defaultLimit = queries.length > 1 && plan.joinKey ? 1000 : 100;
   const validated = queries.map((q) => {
-    const check = validateSql(q.db, q.sql);
+    const check = validateSql(q.db, q.sql, { defaultLimit });
     if (!check.valid) {
       const err = new Error(`SQL validation failed for ${q.db}: ${check.error}`);
       err.statusCode = 400;

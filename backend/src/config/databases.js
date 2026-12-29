@@ -15,7 +15,7 @@ export function isDemoMode(dbKey) {
 }
 
 export const academicPool = env.ACADEMIC_DB_URL
-  ? new Pool({ connectionString: env.ACADEMIC_DB_URL, ssl: env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false })
+  ? new Pool({ connectionString: env.ACADEMIC_DB_URL, ssl: env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false, statement_timeout: 10000 })
   : new Pool({
       host: env.ACADEMIC_DB_HOST,
       port: env.ACADEMIC_DB_PORT,
@@ -24,10 +24,11 @@ export const academicPool = env.ACADEMIC_DB_URL
       password: env.ACADEMIC_DB_PASSWORD,
       max: 10,
       idleTimeoutMillis: 30000,
+      statement_timeout: 10000,
     });
 
 export const attendancePool = env.ATTENDANCE_DB_URL
-  ? new Pool({ connectionString: env.ATTENDANCE_DB_URL, ssl: env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false })
+  ? new Pool({ connectionString: env.ATTENDANCE_DB_URL, ssl: env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false, statement_timeout: 10000 })
   : new Pool({
       host: env.ATTENDANCE_DB_HOST,
       port: env.ATTENDANCE_DB_PORT,
@@ -36,6 +37,7 @@ export const attendancePool = env.ATTENDANCE_DB_URL
       password: env.ATTENDANCE_DB_PASSWORD,
       max: 10,
       idleTimeoutMillis: 30000,
+      statement_timeout: 10000,
     });
 
 export const financePool = env.FINANCE_DB_URL
@@ -50,6 +52,7 @@ export const financePool = env.FINANCE_DB_URL
       connectionLimit: 10,
       decimalNumbers: true,
       allowPublicKeyRetrieval: true,
+      connectTimeout: 10000,
     });
 
 /**

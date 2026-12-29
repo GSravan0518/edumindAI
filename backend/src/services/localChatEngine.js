@@ -86,13 +86,18 @@ function resolveDateWithHistory(text, history = []) {
   const direct = parseDateInfo(text);
   if (direct.invalidError || direct.iso) return direct;
 
-  if (/\b(that day|that date|same day|the day|then)\b/i.test(text)) {
+  if (/\b(that day|that date|same day|the day|then|yes|yeah|sure|please|ok|okay|check it)\b/i.test(text)) {
     for (let i = history.length - 1; i >= 0; i -= 1) {
       const prev = parseDateInfo(history[i].content || '');
       if (prev.iso) return prev;
     }
   }
   return { iso: null, invalidError: null };
+}
+
+function getWeekdayName(isoDate) {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  return ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(y, m - 1, d).getDay()];
 }
 
 function extractGradeNumber(text) {
@@ -675,16 +680,40 @@ export function answerWithLocalEngine(question, history = []) {
 
     const scopeText = `${gradeNum ? ` in Grade ${gradeNum}` : ''} on **${queryDate}**`;
     if (!rows.length) {
+      const sessionsOnDate = snap.attendanceSessions.filter((s) => s.attendance_date === queryDate);
+      if (!sessionsOnDate.length) {
+        const dayName = getWeekdayName(queryDate);
+        const latestDate = snap.attendanceSessions.reduce(
+          (max, s) => (s.attendance_date > max ? s.attendance_date : max),
+          ''
+        );
+        if (dayName === 'Saturday' || dayName === 'Sunday') {
+          return {
+            databasesUsed: ['attendance'],
+            rowCount: 0,
+            data: [],
+            chart: { type: 'none' },
+            answer: `**${queryDate}** was a **${dayName}**, so no classes were held that day.${latestDate ? ` The most recent school day on record is **${latestDate}** — would you like me to check attendance for that day?` : ''}`,
+          };
+        }
+        return {
+          databasesUsed: ['attendance'],
+          rowCount: 0,
+          data: [],
+          chart: { type: 'none' },
+          answer: `No attendance has been recorded${gradeNum ? ` for Grade ${gradeNum}` : ''} on **${queryDate}** (${dayName}).${latestDate ? ` The latest attendance in our records is from **${latestDate}** — would you like me to check that day instead?` : ''}`,
+        };
+      }
       return {
         databasesUsed: ['academic', 'attendance'],
         rowCount: 0,
         data: [],
         chart: { type: 'none' },
-        answer: `There were **0**${statusWanted ? ` ${statusWanted.toLowerCase()}` : ''} students${scopeText}.`,
+        answer: `Good news — nobody was marked ${statusWanted ? statusWanted.toLowerCase() : 'missing'}${scopeText}.`,
       };
     }
 
-    const bullets = rows.slice(0, 8).map(
+    const bullets = rows.slice(0, 6).map(
       (r) => `- **${r.student_name}** (${r.class_name} ${r.section_name}) · **${r.status}**${r.remarks ? ` (${r.remarks})` : ''}`
     );
     return {
@@ -692,7 +721,9 @@ export function answerWithLocalEngine(question, history = []) {
       rowCount: rows.length,
       data: rows,
       chart: { type: 'none' },
-      answer: `There ${rows.length === 1 ? 'was' : 'were'} **${rows.length}**${statusWanted ? ` ${statusWanted.toLowerCase()}` : ''} ${rows.length === 1 ? 'student' : 'students'}${scopeText}:\n\n${bullets.join('\n')}${rows.length > 8 ? `\n\nExpand **View table & chart** below to see all ${rows.length} records.` : ''}`,
+      answer: rows.length === 1
+        ? `Only **1** student was ${statusWanted ? statusWanted.toLowerCase() : 'recorded'}${scopeText}: **${rows[0].student_name}** (${rows[0].class_name} ${rows[0].section_name})${rows[0].remarks ? ` — ${rows[0].remarks}` : ''}.`
+        : `${rows.length} students were ${statusWanted ? statusWanted.toLowerCase() : 'recorded'}${scopeText}:\n\n${bullets.join('\n')}${rows.length > 6 ? `\n\nYou can expand the table below to see all ${rows.length} students.` : ''}`,
     };
   }
 

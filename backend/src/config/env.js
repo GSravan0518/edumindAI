@@ -11,8 +11,13 @@ const envSchema = z.object({
   JWT_SECRET: z.string().min(16).default('edumind-dev-secret-key-change-in-prod'),
   JWT_EXPIRES_IN: z.string().default('8h'),
 
+  AI_PROVIDER: z.enum(['gemini', 'openai', 'auto']).default('auto'),
   OPENAI_API_KEY: z.string().optional().default(''),
   OPENAI_MODEL: z.string().default('gpt-4o-mini'),
+  AI_BASE_URL: z.string().optional().default(''),
+  GEMINI_API_KEY: z.string().optional().default(''),
+  GEMINI_MODEL: z.string().default('gemini-3.5-flash-lite'),
+  GROQ_API_KEY: z.string().optional().default(''),
 
   ACADEMIC_DB_HOST: z.string().default('localhost'),
   ACADEMIC_DB_PORT: z.coerce.number().int().positive().default(5432),

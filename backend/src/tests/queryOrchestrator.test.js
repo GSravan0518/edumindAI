@@ -82,3 +82,24 @@ test('executeQueryPlan rejects unsafe SQL before calling executor', async () => 
   );
   assert.equal(called, false);
 });
+
+test('combineMultiDbResults deduplicates duplicate joinKey rows in primary result set', () => {
+  const resultSets = [
+    {
+      db: 'academic',
+      rows: [
+        { student_id: 5, student_name: 'Maya Lin', marks_obtained: 80 },
+        { student_id: 5, student_name: 'Maya Lin', subject_extra: 'Physics' },
+      ],
+    },
+    {
+      db: 'attendance',
+      rows: [{ student_id: 5, attendance_percentage: 95 }],
+    },
+  ];
+  const combined = combineMultiDbResults(resultSets, 'student_id', 'inner');
+  assert.equal(combined.length, 1);
+  assert.equal(combined[0].student_name, 'Maya Lin');
+  assert.equal(combined[0].subject_extra, 'Physics');
+  assert.equal(combined[0].attendance_percentage, 95);
+});
