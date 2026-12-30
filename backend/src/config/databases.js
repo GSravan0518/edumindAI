@@ -40,8 +40,21 @@ export const attendancePool = env.ATTENDANCE_DB_URL
       statement_timeout: 10000,
     });
 
+function buildMysqlPoolFromUrl(rawUrl) {
+  const parsed = new URL(rawUrl);
+  parsed.searchParams.delete('ssl-mode');
+  return mysql.createPool({
+    uri: parsed.toString(),
+    ssl: env.NODE_ENV === 'production' || /aivencloud|ssl/i.test(rawUrl) ? { rejectUnauthorized: false } : undefined,
+    waitForConnections: true,
+    connectionLimit: 10,
+    decimalNumbers: true,
+    connectTimeout: 10000,
+  });
+}
+
 export const financePool = env.FINANCE_DB_URL
-  ? mysql.createPool(env.FINANCE_DB_URL)
+  ? buildMysqlPoolFromUrl(env.FINANCE_DB_URL)
   : mysql.createPool({
       host: env.FINANCE_DB_HOST,
       port: env.FINANCE_DB_PORT,
