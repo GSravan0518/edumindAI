@@ -403,8 +403,23 @@ function executeAcademicDemo(sql, params = []) {
     return [mark];
   }
 
-  if (s.includes('COUNT(*)::int AS total_students FROM students')) {
-    return [{ total_students: students.length }];
+  if (/^SELECT\s+COUNT\(/i.test(s) && /\bFROM\s+(?:students|student_enrollments)\b/i.test(s)) {
+    const classMatch = s.match(/class_name\s+ILIKE\s+'%([^%']+)%'/i);
+    const classFilter = classMatch ? classMatch[1].toLowerCase() : null;
+    const cMap = classMap();
+    const filtered = students.filter((st) => !classFilter || (cMap.get(st.class_id) || '').toLowerCase().includes(classFilter));
+    const aliasMatch = s.match(/AS\s+([a-z_]+)/i);
+    const alias = aliasMatch ? aliasMatch[1] : 'total_students';
+    return [{ [alias]: filtered.length, total_students: filtered.length }];
+  }
+
+  if (/\bFROM\s+academic_years\b/i.test(s)) {
+    return [
+      { academic_year_id: 1, year_name: '2024-2025', start_date: '2024-08-01', end_date: '2025-07-31', status: 'Completed' },
+      { academic_year_id: 2, year_name: '2025-2026', start_date: '2025-08-01', end_date: '2026-07-31', status: 'Completed' },
+      { academic_year_id: 3, year_name: '2026-2027', start_date: '2026-08-01', end_date: '2027-07-31', status: 'Active' },
+      { academic_year_id: 4, year_name: '2027-2028', start_date: '2027-08-01', end_date: '2028-07-31', status: 'Upcoming' },
+    ];
   }
 
   if (s.includes('AVG(m.marks_obtained)') && s.includes('GROUP BY sub.subject_name')) {

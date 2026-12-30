@@ -1423,9 +1423,9 @@ export async function processNaturalLanguageQuery(question, onProgress = () => {
   }
 
   // Demo-mode shortcut (Vercel without cloud DB URLs)
-  if (!isGeminiConfigured() && !openaiClient && isDemoMode('academic')) {
+  if ((!isGeminiConfigured() && !openaiClient && isDemoMode('academic')) || (isDemoMode('academic') && intent.intent === 'student_count')) {
     const localResult = answerWithLocalEngine(intent.normalizedQuestion, history);
-    return { question, intent: intent.intent, mode: 'local-engine', joinKey: null, queries: [], ...localResult };
+    return { question, intent: intent.intent, mode: 'local-engine', intentCategory: 'school-data', responseMode: 'school-data', responseSource: 'demo-engine', toolExecuted: false, databaseExecuted: false, restricted: false, joinKey: null, queries: [], ...localResult };
   }
 
   // Stage 1c: Verified service-backed intelligence modules (exact math, ties, holidays, RBAC)
