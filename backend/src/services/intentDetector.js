@@ -322,6 +322,96 @@ function extractMonthFilter(text) {
   return null;
 }
 
+const ACADEMIC_YEAR_CATALOG = [
+  { academicYearId: 1, yearName: '2024-2025', status: 'Completed' },
+  { academicYearId: 2, yearName: '2025-2026', status: 'Completed' },
+  { academicYearId: 3, yearName: '2026-2027', status: 'Active' },
+  { academicYearId: 4, yearName: '2027-2028', status: 'Upcoming' },
+];
+
+export function extractAcademicYearFilter(text, sessionContext = null) {
+  const q = String(text || '').toLowerCase();
+  const explicitMatches = [];
+  for (const m of q.matchAll(/\b(202\d)[-\s–]+(?:(202\d)|(\d{2}))\b/g)) {
+    const startYear = Number(m[1]);
+    const endFull = m[2] ? Number(m[2]) : 2000 + Number(m[3]);
+    if (endFull === startYear + 1) {
+      const normalized = `${startYear}-${endFull}`;
+      if (!explicitMatches.includes(normalized)) explicitMatches.push(normalized);
+    }
+  }
+
+  const isComparison =
+    explicitMatches.length >= 2 ||
+    (/\b(compare|comparison|trend|trends|across|year[- ]over[- ]year|vs\.?)\b/i.test(q) &&
+      /\b(academic\s+years?|years?|last\s+year|previous\s+year)\b/i.test(q));
+
+  if (explicitMatches.length >= 1) {
+    const primary = explicitMatches[0];
+    const found = ACADEMIC_YEAR_CATALOG.find((y) => y.yearName === primary);
+    return {
+      yearName: primary,
+      academicYearId: found?.academicYearId || null,
+      mode: explicitMatches.length >= 2 ? 'comparison' : 'explicit',
+      isYearComparison: isComparison,
+      comparisonYears: explicitMatches.length >= 2 ? explicitMatches : isComparison ? ['2025-2026', primary] : [],
+    };
+  }
+
+  if (/\b(previous|last|prior)\s+(?:academic\s+)?year\b/i.test(q)) {
+    return {
+      yearName: '2025-2026',
+      academicYearId: 2,
+      mode: 'previous',
+      isYearComparison: isComparison,
+      comparisonYears: isComparison ? ['2025-2026', '2026-2027'] : [],
+    };
+  }
+
+  if (/\b(next|upcoming|future)\s+(?:academic\s+)?year\b/i.test(q)) {
+    return {
+      yearName: '2027-2028',
+      academicYearId: 4,
+      mode: 'next',
+      isYearComparison: false,
+      comparisonYears: [],
+    };
+  }
+
+  if (/\b(current|this|active)\s+(?:academic\s+)?year\b/i.test(q)) {
+    return {
+      yearName: '2026-2027',
+      academicYearId: 3,
+      mode: 'current',
+      isYearComparison: isComparison,
+      comparisonYears: isComparison ? ['2025-2026', '2026-2027'] : [],
+    };
+  }
+
+  if (isComparison) {
+    return {
+      yearName: '2026-2027',
+      academicYearId: 3,
+      mode: 'comparison',
+      isYearComparison: true,
+      comparisonYears: ['2025-2026', '2026-2027'],
+    };
+  }
+
+  if (sessionContext?.lastAcademicYear && /\b(them|those|same|that\s+year|how\s+about|what\s+about|and\s+for)\b/i.test(q)) {
+    const found = ACADEMIC_YEAR_CATALOG.find((y) => y.yearName === sessionContext.lastAcademicYear);
+    return {
+      yearName: sessionContext.lastAcademicYear,
+      academicYearId: found?.academicYearId || null,
+      mode: 'context',
+      isYearComparison: false,
+      comparisonYears: [],
+    };
+  }
+
+  return null;
+}
+
 export function extractAllMonthFilters(text) {
   const matches = [];
   const yearMatch = text.match(/\b(202\d)\b/);
@@ -475,7 +565,21 @@ export function resolvePersonFromDirectory(text, students = [], teachers = [], h
 /**
  * Produces a structured query intent from raw natural English + conversation history + isolated session context.
  */
-export function detectIntent(rawQuestion, history = [], { students = [], teachers = [] } = {}, sessionContext = null) {
+export function detectIntent(rawQuestion, history = [], directory = { students: [], teachers: [] }, sessionContext = null) {
+  const academicYear = extractAcademicYearFilter(rawQuestion, sessionContext);
+  const res = detectIntentCore(rawQuestion, history, directory, sessionContext);
+  return {
+    ...res,
+    academicYear,
+    entities: {
+      ...(res.entities || {}),
+      academicYear: academicYear?.yearName || null,
+      academicYearId: academicYear?.academicYearId || null,
+    },
+  };
+}
+
+function detectIntentCore(rawQuestion, history = [], { students = [], teachers = [] } = {}, sessionContext = null) {
   const normalizedQuestion = normalizeQueryText(rawQuestion);
   const q = normalizedQuestion.toLowerCase();
 
@@ -970,7 +1074,10 @@ export function detectIntent(rawQuestion, history = [], { students = [], teacher
     };
   }
 
-  if (/\b(how\s+many|total|count|number\s+of)\b/i.test(q) && /\b(students?|pupils?|enrolled|registered)\b/i.test(q)) {
+  if (
+    (/\b(how\s+many|total|count|number\s+of)\b/i.test(q) && /\b(students?|pupils?|enrolled|registered|enrollment)\b/i.test(q)) ||
+    /\b(student\s+strength|current\s+enrollment|total\s+enrollment|student\s+headcount|enrollment\s+count)\b/i.test(q)
+  ) {
     return {
       intent: 'student_count',
       domain: 'academic',

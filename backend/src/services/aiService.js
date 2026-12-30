@@ -6,8 +6,9 @@ import { getSchemaPromptText } from './schemaRegistry.js';
 import { executeQueryPlan } from './queryOrchestrator.js';
 import { answerWithLocalEngine, hasMatchingRecordInDatabase } from './localChatEngine.js';
 import { getCachedQueryResult, setCachedQueryResult, recordQueryTrace } from './queryCache.js';
-import { isGeminiConfigured, generateStructuredPlanWithGemini } from './geminiProvider.js';
+import { isGeminiConfigured, generateStructuredPlanWithGemini, classifySchoolDomainWithGemini } from './geminiProvider.js';
 import { orchestrateAgentRequest } from './agentOrchestrator.js';
+import { runLangGraphAgent } from './langgraphOrchestrator.js';
 import { checkEnglishOnly, checkPromptInjection, applyRoleMasking } from './securityGuard.js';
 import { recordAuditEvent } from './auditService.js';
 import { detectIntent, MONTHS, extractIsoDate } from './intentDetector.js';
@@ -142,20 +143,20 @@ const MONTH_NAMES_FULL = [
 ];
 
 const DB_KEYWORDS = [
-  'student', 'students', 'pupil', 'admission', 'admitted', 'joined', 'joining', 'join', 'enroll', 'enrolled', 'parent', 'guardian', 'contact', 'phone', 'mobile', 'email', 'dob', 'birth',
-  'teacher', 'teachers', 'faculty', 'staff', 'teach', 'teaches', 'taught', 'qualification', 'homeroom', 'deal', 'deals', 'handle', 'handles',
-  'class', 'classes', 'grade', 'section', 'sections', 'male', 'female', 'boy', 'boys', 'girl', 'girls', 'term', 'semester',
+  'student', 'students', 'pupil', 'kid', 'kids', 'children', 'learner', 'learners', 'batch', 'cohort', 'admission', 'admitted', 'joined', 'joining', 'join', 'enroll', 'enrolled', 'enrollment', 'enrollments', 'strength', 'headcount', 'academic', 'year', 'promotion', 'promoted', 'timetable', 'schedule', 'parent', 'guardian', 'contact', 'phone', 'mobile', 'email', 'dob', 'birth',
+  'teacher', 'teachers', 'faculty', 'staff', 'prof', 'professor', 'instructor', 'instructors', 'educator', 'educators', 'teach', 'teaches', 'taught', 'qualification', 'homeroom', 'deal', 'deals', 'handle', 'handles',
+  'class', 'classes', 'classroom', 'classrooms', 'grade', 'section', 'sections', 'male', 'female', 'boy', 'boys', 'girl', 'girls', 'term', 'semester',
   'subject', 'subjects', 'math', 'mathematics', 'science', 'english', 'history', 'computer', 'physics', 'chemistry', 'biology', 'economics',
-  'exam', 'exams', 'mark', 'marks', 'score', 'scores', 'scored', 'average', 'top', 'topper', 'toppers', 'first', '1st', 'lowest', 'highest', 'best', 'worst', 'gpa', 'pass', 'passed', 'fail', 'failed', 'failing', 'performance', 'declining', 'improving', 'compare', 'comparison', 'percentage',
-  'fee', 'fees', 'payment', 'payments', 'paid', 'pending', 'overdue', 'unpaid', 'due', 'dues', 'owes', 'owe', 'balance', 'discount', 'discounts', 'tuition', 'revenue', 'collection', 'billed', 'refund', 'monthly', 'annual',
+  'exam', 'exams', 'mark', 'marks', 'score', 'scores', 'scored', 'average', 'top', 'topper', 'toppers', 'first', '1st', 'rank', 'ranking', 'ranks', 'stood', 'lowest', 'highest', 'best', 'worst', 'gpa', 'pass', 'passed', 'fail', 'failed', 'failing', 'performance', 'declining', 'improving', 'compare', 'comparison', 'percentage',
+  'fee', 'fees', 'payment', 'payments', 'paid', 'pending', 'overdue', 'unpaid', 'due', 'dues', 'owes', 'owe', 'balance', 'bill', 'bills', 'cleared', 'defaulter', 'defaulters', 'discount', 'discounts', 'tuition', 'revenue', 'collection', 'billed', 'refund', 'monthly', 'annual',
   'salary', 'salaries', 'payroll', 'allotted', 'alloted', 'taken', 'workload', 'package', 'compensation', 'earn',
-  'attendance', 'absent', 'abesent', 'present', 'late', 'excused', 'session', 'sessions', 'leave', 'leaves', 'regularly', 'irregular', 'coming', 'skipping',
+  'attendance', 'absent', 'absentee', 'absentees', 'abesent', 'present', 'late', 'excused', 'session', 'sessions', 'leave', 'leaves', 'regularly', 'irregular', 'coming', 'skipping',
   'assignment', 'assignments', 'submission', 'submissions', 'homework', 'unsubmitted', 'missing',
   'library', 'book', 'books', 'borrowed', 'issued', 'returned', 'author',
-  'transport', 'bus', 'route', 'routes', 'driver', 'pickup', 'vehicle',
+  'transport', 'bus', 'buses', 'route', 'routes', 'driver', 'pickup', 'vehicle',
   'scholarship', 'scholarships', 'eligible', 'award', 'awards',
   'discipline', 'disciplinary', 'sports', 'competition', 'achievement', 'achievements',
-  'event', 'events', 'holiday', 'holidays', 'ptm', 'calendar', 'announcement', 'announcements',
+  'event', 'events', 'holiday', 'holidays', 'break', 'vacation', 'closed', 'ptm', 'calendar', 'announcement', 'announcements',
   'risk', 'critical', 'alert', 'alerts', 'remind', 'reminder', 'reminders', 'draft', 'notification', 'notifications', 'database', 'databases', 'school', 'report',
 ];
 
@@ -1313,10 +1314,19 @@ export async function processNaturalLanguageQuery(question, onProgress = () => {
     const isContextFollowUp =
       hasActiveContext &&
       /\b(them|those|these|their|they|he|she|his|her|him|names?|compare|explain|why|last\s+month|november|december|only\s+grade|both\s+days|worse|that|this|improve)\b/i.test(question);
-    const isSchoolDomain =
+    let isSchoolDomain =
       fallbackIntent.intent !== 'general_school_query' ||
       hasDbKeywordInText(fallbackIntent.normalizedQuestion || question) ||
       isContextFollowUp;
+
+    let semanticInDomain = false;
+    if (!isSchoolDomain && isGeminiConfigured()) {
+      const semanticCheck = await classifySchoolDomainWithGemini({ question, history });
+      if (semanticCheck.inDomain) {
+        isSchoolDomain = true;
+        semanticInDomain = true;
+      }
+    }
 
     if (!isSchoolDomain) {
       const durationMs = Date.now() - startedAt;
@@ -1344,12 +1354,14 @@ export async function processNaturalLanguageQuery(question, onProgress = () => {
     }
 
     try {
-      const agentResult = await orchestrateAgentRequest({
+      const agentResult = await runLangGraphAgent({
         question,
         history,
         userEmail,
         userRole,
         sessionId,
+        directory: preDirectory,
+        hasDbKeyword: hasDbKeywordInText(fallbackIntent.normalizedQuestion || question) || semanticInDomain,
         fallbackIntent,
         onProgress,
       });

@@ -351,6 +351,7 @@ const TOOL_DEFINITIONS = [
       exam_name: z.string().max(80).optional(),
       grade_number: z.string().max(4).optional(),
       subject: z.string().max(60).optional(),
+      academic_year: z.string().regex(/^\d{4}-\d{4}$/).optional(),
       pass_mark: z.number().min(0).max(100).optional().default(40),
       include_failing_students: z.boolean().optional().default(false),
     }),
@@ -360,14 +361,28 @@ const TOOL_DEFINITIONS = [
         exam_name: { type: Type.STRING, description: 'Optional exam name substring (defaults to latest exam).' },
         grade_number: { type: Type.STRING, description: 'Optional grade number like "10".' },
         subject: { type: Type.STRING, description: 'Optional subject name.' },
+        academic_year: { type: Type.STRING, description: 'Optional academic year like "2025-2026" or "2026-2027".' },
         pass_mark: { type: Type.NUMBER, description: 'Passing mark threshold (default 40).' },
         include_failing_students: { type: Type.BOOLEAN, description: 'True to return the list of students scoring below pass_mark.' },
       },
     },
-    async handler({ exam_name, grade_number, subject, pass_mark = 40, include_failing_students = false }, { userRole }) {
-      const exams = exam_name
-        ? await executeQuery('academic', "SELECT exam_id, exam_name, TO_CHAR(exam_date,'YYYY-MM-DD') AS exam_date FROM exams WHERE exam_name ILIKE $1 ORDER BY exam_date DESC LIMIT 1", [`%${exam_name}%`])
-        : await executeQuery('academic', "SELECT exam_id, exam_name, TO_CHAR(exam_date,'YYYY-MM-DD') AS exam_date FROM exams ORDER BY exam_date DESC LIMIT 1");
+    async handler({ exam_name, grade_number, subject, academic_year, pass_mark = 40, include_failing_students = false }, { userRole }) {
+      const exConds = [];
+      const exParams = [];
+      if (exam_name) {
+        exParams.push(`%${exam_name}%`);
+        exConds.push(`exam_name ILIKE $${exParams.length}`);
+      }
+      if (academic_year) {
+        exParams.push(academic_year);
+        exConds.push(`academic_year = $${exParams.length}`);
+      }
+      const exWhere = exConds.length ? `WHERE ${exConds.join(' AND ')}` : '';
+      const exams = await executeQuery(
+        'academic',
+        `SELECT exam_id, exam_name, TO_CHAR(exam_date,'YYYY-MM-DD') AS exam_date, academic_year FROM exams ${exWhere} ORDER BY exam_date DESC LIMIT 1`,
+        exParams
+      );
       if (!exams.length) return { databasesUsed: ['academic'], rows: [], summary: { error: 'No matching examination found.' } };
       const ex = exams[0];
       const params = [ex.exam_id, pass_mark];
@@ -624,14 +639,40 @@ const TOOL_DEFINITIONS = [
     outputSchema: '{ rows: MonthlyAttendance[] }',
     inputSchema: z.object({
       month: z.string().regex(/^\d{4}-\d{2}$/).optional(),
+      academic_year: z.string().regex(/^\d{4}-\d{4}$/).optional(),
     }),
     geminiParameters: {
       type: Type.OBJECT,
       properties: {
         month: { type: Type.STRING, description: 'Optional YYYY-MM month filter, e.g. "2026-12".' },
+        academic_year: { type: Type.STRING, description: 'Optional academic year filter, e.g. "2025-2026" or "2026-2027".' },
       },
     },
-    async handler({ month } = {}) {
+    async handler({ month, academic_year } = {}) {
+      if (academic_year && !month) {
+        const rows = await executeQuery(
+          'attendance',
+          `SELECT TO_CHAR(s.attendance_date, 'YYYY-MM') AS month,
+                  COUNT(*)::int AS total_records,
+                  SUM(CASE WHEN sa.status = 'Present' THEN 1 ELSE 0 END)::int AS present_count,
+                  SUM(CASE WHEN sa.status = 'Absent' THEN 1 ELSE 0 END)::int AS absent_count,
+                  ROUND((SUM(CASE WHEN sa.status = 'Present' THEN 1 ELSE 0 END)::numeric / NULLIF(COUNT(*), 0)) * 100, 2)::float AS attendance_rate
+           FROM student_attendance sa
+           JOIN attendance_sessions s ON sa.session_id = s.session_id
+           JOIN academic_years ay ON s.academic_year_id = ay.academic_year_id
+           WHERE ay.year_name = $1
+           GROUP BY TO_CHAR(s.attendance_date, 'YYYY-MM')
+           ORDER BY month ASC`,
+          [academic_year]
+        );
+        return {
+          databasesUsed: ['attendance'],
+          rows,
+          chart: { type: 'line', title: `Monthly Attendance Rate (%) — ${academic_year}`, xKey: 'month', yKeys: ['attendance_rate'] },
+          summary: { months: rows.length, academic_year, targetMonth: null, rows },
+          memoryPatch: { lastDomain: 'attendance', lastAcademicYear: academic_year },
+        };
+      }
       const rows = await getMonthlyAttendanceSummary({ month: month || null });
       return {
         databasesUsed: ['attendance'],
@@ -1136,12 +1177,40 @@ const TOOL_DEFINITIONS = [
     requiredRoles: FINANCE_ROLES,
     mutatesDatabase: false,
     outputSchema: '{ targetMonth, current, previous, delta, monthly }',
-    inputSchema: z.object({ month: z.string().regex(/^\d{4}-\d{2}$/).optional() }),
+    inputSchema: z.object({
+      month: z.string().regex(/^\d{4}-\d{2}$/).optional(),
+      academic_year: z.string().regex(/^\d{4}-\d{4}$/).optional(),
+    }),
     geminiParameters: {
       type: Type.OBJECT,
-      properties: { month: { type: Type.STRING, description: 'Optional month in YYYY-MM format.' } },
+      properties: {
+        month: { type: Type.STRING, description: 'Optional month in YYYY-MM format.' },
+        academic_year: { type: Type.STRING, description: 'Optional academic year like "2025-2026" or "2026-2027".' },
+      },
     },
-    async handler({ month }) {
+    async handler({ month, academic_year }) {
+      if (academic_year && !month) {
+        const rows = await executeQuery(
+          'finance',
+          `SELECT ay.year_name AS academic_year,
+                  COUNT(DISTINCT sf.fee_id) AS fee_records,
+                  COALESCE(SUM(sf.total_fee), 0) AS total_billed,
+                  COALESCE(SUM(sf.paid_amount), 0) AS total_collected,
+                  COALESCE(SUM(sf.total_fee - sf.paid_amount), 0) AS total_outstanding
+           FROM student_fees sf
+           JOIN academic_years ay ON sf.academic_year_id = ay.academic_year_id
+           WHERE ay.year_name = ?
+           GROUP BY ay.year_name`,
+          [academic_year]
+        );
+        return {
+          databasesUsed: ['finance'],
+          rows,
+          chart: { type: 'none' },
+          summary: { academic_year, ...(rows[0] || { fee_records: 0, total_billed: 0, total_collected: 0, total_outstanding: 0 }) },
+          memoryPatch: { lastDomain: 'finance', lastAcademicYear: academic_year },
+        };
+      }
       const data = await getMonthlyFeeCollection(month || null);
       return {
         databasesUsed: ['finance'],
@@ -1250,13 +1319,14 @@ const TOOL_DEFINITIONS = [
       }
       const conds = [];
       const params = [];
-      if (teacher_name) { params.push(`%${teacher_name}%`); conds.push(`t.teacher_name ILIKE $${params.length}`); }
+      const cleanTeacherName = teacher_name ? teacher_name.replace(/^\s*(?:dr|prof|professor|mr|mrs|ms)\.?\s+/i, '').trim() : '';
+      if (cleanTeacherName) { params.push(`%${cleanTeacherName}%`); conds.push(`t.teacher_name ILIKE $${params.length}`); }
       if (subject) { params.push(`%${subject}%`); conds.push(`sub.subject_name ILIKE $${params.length}`); }
       if (grade_number) { params.push(`%Grade ${grade_number}%`); conds.push(`c.class_name ILIKE $${params.length}`); }
       const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
       let rows = await executeQuery(
         'academic',
-        `SELECT t.teacher_id, t.teacher_name, t.qualification,
+        `SELECT t.teacher_id, t.teacher_name, t.email, t.phone, t.qualification,
                 COUNT(DISTINCT c.class_id)::int AS grade_count,
                 COALESCE(STRING_AGG(DISTINCT sub.subject_name, ', '), '') AS subject_name,
                 COALESCE(STRING_AGG(DISTINCT c.class_name, ', '), '') AS classes_taught
@@ -1265,7 +1335,7 @@ const TOOL_DEFINITIONS = [
          LEFT JOIN subjects sub ON ts.subject_id = sub.subject_id
          LEFT JOIN classes c ON ts.class_id = c.class_id
          ${where}
-         GROUP BY t.teacher_id, t.teacher_name, t.qualification
+         GROUP BY t.teacher_id, t.teacher_name, t.email, t.phone, t.qualification
          ORDER BY t.teacher_id ASC`,
         params
       );
@@ -1325,29 +1395,75 @@ const TOOL_DEFINITIONS = [
     outputSchema: '{ module, rows, summary }',
     inputSchema: z.object({
       module: z.enum(['overview', 'library_overdue', 'library_all', 'transport', 'events', 'discipline', 'leave_requests']),
+      academic_year: z.string().regex(/^\d{4}-\d{4}$/).optional(),
     }),
     geminiParameters: {
       type: Type.OBJECT,
       properties: {
         module: { type: Type.STRING, description: 'One of: overview, library_overdue, library_all, transport, events, discipline, leave_requests.' },
+        academic_year: { type: Type.STRING, description: 'Optional academic year like "2025-2026", "2026-2027", or "2027-2028".' },
       },
       required: ['module'],
     },
-    async handler({ module }) {
+    async handler({ module, academic_year }) {
       if (module === 'overview') {
-        const [st, te, cl, ex, att] = await Promise.all([
+        const targetYearQuery = academic_year
+          ? executeQuery(
+              'academic',
+              `SELECT COUNT(*)::int AS active_enrollments
+               FROM student_enrollments se
+               JOIN academic_years ay ON se.academic_year_id = ay.academic_year_id
+               WHERE ay.year_name = $1`,
+              [academic_year]
+            )
+          : executeQuery(
+              'academic',
+              `SELECT COUNT(*)::int AS active_enrollments
+               FROM student_enrollments se
+               JOIN academic_years ay ON se.academic_year_id = ay.academic_year_id
+               WHERE ay.status = 'Active' AND se.enrollment_status = 'Active'`
+            );
+        const [enr, st, te, cl, sub, ex, att, yrs, facultyDir, evts, routes, feeCats, scholProgs] = await Promise.all([
+          targetYearQuery,
           executeQuery('academic', 'SELECT COUNT(*)::int AS total_students FROM students'),
           executeQuery('academic', 'SELECT COUNT(*)::int AS total_teachers FROM teachers'),
           executeQuery('academic', 'SELECT class_name FROM classes ORDER BY class_id'),
-          executeQuery('academic', "SELECT exam_name, TO_CHAR(exam_date,'YYYY-MM-DD') AS exam_date FROM exams ORDER BY exam_date"),
+          executeQuery('academic', 'SELECT subject_name FROM subjects ORDER BY subject_id'),
+          executeQuery('academic', "SELECT exam_name, TO_CHAR(exam_date,'YYYY-MM-DD') AS exam_date, academic_year FROM exams ORDER BY exam_date"),
           executeQuery('attendance', "SELECT TO_CHAR(MIN(attendance_date),'YYYY-MM-DD') AS min_date, TO_CHAR(MAX(attendance_date),'YYYY-MM-DD') AS max_date, COUNT(DISTINCT attendance_date)::int AS school_days FROM attendance_sessions"),
+          executeQuery('academic', 'SELECT year_name, status FROM academic_years ORDER BY academic_year_id'),
+          executeQuery(
+            'academic',
+            `SELECT t.teacher_id, t.teacher_name, t.email, t.phone, t.qualification,
+                    COALESCE(STRING_AGG(DISTINCT sub.subject_name, ', '), '') AS subjects,
+                    COALESCE(STRING_AGG(DISTINCT c.class_name, ', '), '') AS classes
+             FROM teachers t
+             LEFT JOIN teacher_subjects ts ON t.teacher_id = ts.teacher_id
+             LEFT JOIN subjects sub ON ts.subject_id = sub.subject_id
+             LEFT JOIN classes c ON ts.class_id = c.class_id
+             GROUP BY t.teacher_id, t.teacher_name, t.email, t.phone, t.qualification
+             ORDER BY t.teacher_id ASC`
+          ),
+          executeQuery('academic', "SELECT title, event_type, TO_CHAR(event_date,'YYYY-MM-DD') AS event_date FROM school_events ORDER BY event_date ASC LIMIT 25"),
+          executeQuery('academic', 'SELECT route_name, vehicle_number, driver_name FROM transport_routes ORDER BY route_id'),
+          executeQuery('finance', 'SELECT category_name FROM fee_categories ORDER BY category_id'),
+          executeQuery('finance', 'SELECT program_name FROM scholarship_programs ORDER BY program_id'),
         ]);
         const summary = {
+          academic_year: academic_year || yrs.find((y) => y.status === 'Active')?.year_name || '2026-2027',
+          enrolled_students: enr[0]?.active_enrollments ?? 0,
           total_students: st[0]?.total_students,
           total_teachers: te[0]?.total_teachers,
           classes: cl.map((c) => c.class_name),
+          subjects: sub.map((s) => s.subject_name),
+          academic_years: yrs,
+          faculty: facultyDir,
           exams: ex,
           attendance: att[0],
+          events: evts,
+          transport_routes: routes,
+          fee_categories: feeCats.map((f) => f.category_name),
+          scholarship_programs: scholProgs.map((p) => p.program_name),
         };
         return { databasesUsed: ['academic', 'attendance'], rows: [summary], summary };
       }

@@ -55,6 +55,8 @@ export function verifyAgentResult({
   answer = '',
   userRole = 'admin',
   restricted = false,
+  expectedAcademicYear = null,
+  isYearComparison = false,
 }) {
   const warnings = [];
   const checks = [];
@@ -139,6 +141,29 @@ export function verifyAgentResult({
     name: 'Dates valid',
     passed: !/february\s+(29|30|31)|april\s+31|june\s+31|september\s+31|november\s+31/i.test(String(question || '')) || /not a valid calendar date/i.test(answer),
     detail: 'Calendar dates checked',
+  });
+
+  // 7. Academic-year scope consistency (prevents unintentional cross-year mixing)
+  let yearConsistent = true;
+  if (expectedAcademicYear && !isYearComparison) {
+    const rowYears = new Set(
+      cleanedRows
+        .map((r) => r?.academic_year)
+        .filter((y) => typeof y === 'string' && /^\d{4}-\d{4}$/.test(y))
+    );
+    if (rowYears.size > 1 || (rowYears.size === 1 && !rowYears.has(expectedAcademicYear))) {
+      yearConsistent = false;
+      warnings.push(`Expected academic year ${expectedAcademicYear}, but retrieved rows for: ${[...rowYears].join(', ')}.`);
+    }
+  }
+  checks.push({
+    name: 'Academic year consistent',
+    passed: yearConsistent,
+    detail: expectedAcademicYear
+      ? isYearComparison
+        ? 'Multi-year comparison scope'
+        : `Scoped to ${expectedAcademicYear}`
+      : 'No single-year constraint',
   });
 
   return {

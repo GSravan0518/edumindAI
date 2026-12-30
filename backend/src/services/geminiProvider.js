@@ -167,3 +167,33 @@ export async function streamTextWithGemini({ systemPrompt, userPrompt, onToken =
     throw wrapped;
   }
 }
+
+/**
+ * Semantic school-domain classifier for free-form / unordered natural-language
+ * questions that do not match explicit keywords. Fails closed on error.
+ */
+export async function classifySchoolDomainWithGemini({ question, history = [] }) {
+  const ai = getClient();
+  if (!ai || isGeminiInCooldown()) {
+    return { inDomain: false, reason: 'unavailable' };
+  }
+  try {
+    const response = await withTimeout(
+      ai.models.generateContent({
+        model: env.GEMINI_MODEL,
+        contents: formatContents(history.slice(-4), question),
+        config: {
+          systemInstruction:
+            'You are a strict domain classifier for EduMind AI, a school management assistant (students, enrollment, classes, grades, teachers/faculty, subjects, exams, marks, attendance, leave, fees, payments, salaries, scholarships, library, transport, discipline, school events). Return JSON {"inDomain": true} if the user message (regardless of word order, typos, or informal phrasing) is asking about school data, school operations, or continuing a school conversation. Return {"inDomain": false} for unrelated general knowledge, coding help, entertainment, politics, or non-school topics.',
+          temperature: 0,
+          responseMimeType: 'application/json',
+        },
+      }),
+      5000
+    );
+    const parsed = JSON.parse((response.text || '').trim() || '{}');
+    return { inDomain: Boolean(parsed.inDomain) };
+  } catch {
+    return { inDomain: false, reason: 'error' };
+  }
+}

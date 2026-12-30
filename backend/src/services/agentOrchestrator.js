@@ -118,12 +118,13 @@ function buildSystemInstruction(userRole, memory, snapshot) {
 
 Today: ${todayIso} (${weekday}).
 ${roleRules}
-${snapshot ? `Live School Snapshot: ${JSON.stringify(snapshot)}` : ''}
+${snapshot ? `Live School Snapshot (complete school catalog, faculty directory, academic years, exams, subjects, routes, events): ${JSON.stringify(snapshot)}` : ''}
 Conversation Memory (references only — always re-query tools for fresh facts): ${JSON.stringify(memorySummary)}
 
 INSTRUCTIONS:
 1. ENGLISH ONLY: Respond strictly in plain, natural, conversational English.
-2. NEVER INVENT DATA: Every student, teacher, date, mark, attendance %, balance, or total MUST come from tool results.
+2. NEVER INVENT DATA: Every student, teacher, date, mark, attendance %, balance, or total MUST come from tool results or the verified Live School Snapshot.
+3. COMPLETE DATABASE GROUNDING: You have live read-only access to every record across all three databases (students, student_enrollments, teachers, teacher_subjects, exams, marks, assignments, library, transport, discipline, events, attendance_sessions, student_attendance, teacher_attendance, leave_requests, fee_structures, student_fees, payments, discounts, faculty_salaries, scholarship_awards). Always use typed tools first, or run_guarded_analytics_query for any custom question, and always filter by academic_year when a year is specified or implied.
 3. TOOL SELECTION PRIORITY (HYBRID):
    - ALWAYS prefer the typed domain tools first (student, academic, attendance, finance, teacher, reporting, draft actions) for guaranteed accuracy.
    - For custom ad-hoc questions NOT covered by any typed tool (e.g., payments grouped by payment_method, discounts by reason, gender counts, custom multi-table filters, scholarship breakdowns, transport + library overlap), call get_database_schema_catalog if unsure of column names, then run_guarded_analytics_query (single read-only SELECT/WITH; PostgreSQL for academic/attendance, MySQL for finance; correlate across DBs using student_id/teacher_id/class_id).
